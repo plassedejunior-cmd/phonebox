@@ -28,7 +28,7 @@ on a computer that never synced takes the shared copy; it never sends a layout b
 
 **Mac** (done on 2026-12-07): `sh personal/layout-sync/install-mac.sh` (launchd job `personal.phonebox.layout-sync`).
 
-**Windows PC** (its layout is the standard), from the repository root, after `git pull`:
+**Windows PC** (its layout is the standard; done on 2026-12-07), from the repository root, after `git pull`:
 
 1. `git` must reach the private repository: `git ls-remote https://github.com/plassedejunior-cmd/phonebox-layout.git`
    must not fail (sign in with `gh auth login` or Git Credential Manager if it asks).

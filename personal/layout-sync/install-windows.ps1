@@ -7,8 +7,12 @@ $pyw = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
 if (-not $pyw) { throw 'pythonw.exe not found: install Python 3 (python.org) with "Add to PATH"' }
 if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) { throw 'git not found' }
 $action = New-ScheduledTaskAction -Execute $pyw -Argument "-I `"$script`" sync"
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)).Repetition
+$every = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)).Repetition
+# a logon trigger repeats only after the next logon, so a second trigger starts the minutes now, without logging off
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$logon.Repetition = $every
+$now = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
+$trigger = @($logon, $now)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName PhoneBoxLayoutSync -Action $action -Trigger $trigger -Settings $settings `

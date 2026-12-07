@@ -2,7 +2,7 @@
 //
 // One function is the only thing that touches the table. It answers two kinds of callers, both under a secret path
 // segment (ML_TOKEN):
-//   /<token>/mcp     an MCP server (Streamable HTTP, stateless) for Claude: a custom connector in the Claude account
+//   /<token>/mcp     (or just /<token>) an MCP server (Streamable HTTP, stateless) for Claude: a custom connector in the Claude account
 //   /<token>/tasks   GET: the list, for the phone's widget and the scripts
 //   /<token>/ops     POST {ops:[...]}: changes from the phone's widget and the scripts; answers with the list
 //
@@ -257,7 +257,8 @@ async function body(req: Request) {
 
 export async function handle(req: Request, env: Env): Promise<Response> {
   const segs = new URL(req.url).pathname.split('/').filter(Boolean);
-  const [token, what, ...more] = segs.slice(segs.lastIndexOf(NAME) + 1);
+  const [token, path, ...more] = segs.slice(segs.lastIndexOf(NAME) + 1);
+  const what = path ?? 'mcp'; // the bare address works as the connector's too
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   // without the token every address looks the same: nothing here
   if (!env.token || env.token.length < 24 || !token || !same(token, env.token) || more.length) return NOT_FOUND();

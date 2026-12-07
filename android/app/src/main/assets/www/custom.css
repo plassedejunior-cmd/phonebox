@@ -1,0 +1,125 @@
+/* Personal skin for this fork. Loaded last (see index.html), so it only overrides: the upstream stylesheets stay
+   untouched and merge cleanly. Everything here reads the --sk-* tokens below; widget sections follow, one per widget.
+   Like the rest of the panel this targets Chromium 83: container units always come after a px fallback. */
+
+/* ---------- tokens ---------- */
+:root {
+  /* type */
+  --sk-font: inherit;
+  --sk-weight-strong: 700;
+  --sk-weight-text: 500;
+  /* space and shape */
+  --sk-pad: 12px;
+  --sk-gap: 8px;
+  --sk-radius-control: 14px;
+  /* surfaces of controls: resting, and the two "it is off" states */
+  --sk-control: rgba(255, 255, 255, .09);
+  --sk-control-line: rgba(255, 255, 255, .14);
+  --sk-danger: #ef4444;
+  --sk-danger-ink: #fff;
+  --sk-speaking: #23a55a;
+  --sk-row-line: rgba(255, 255, 255, .06);
+}
+
+/* ---------- Discord (list layout): the channel, who is in it, and two big keys ----------
+   The widget's own markup is kept (widgets/pc.js): .dc-top holds the name and every button, .dc-members the people.
+   .dc-top is dissolved into the widget's grid so the name can sit on top, the people in the middle and Mute / Deafen
+   along the bottom edge, where a thumb lands. Meant for the widget with "voice channels" and "notifications" off. */
+.w-discord:not(.dcf) {
+  display: grid;
+  /* the last two columns are empty (and so 0 wide) until the short layout puts the keys there: a container query
+     can place the widget's children but cannot change the widget's own grid. Hence no column gap either: the keys
+     carry it as a margin. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--sk-gap) 0;
+  padding: var(--sk-pad);
+  font-family: var(--sk-font);
+}
+.w-discord:not(.dcf) > * { grid-column: 1 / -1; }
+.w-discord:not(.dcf) > .dc-top { display: contents; }
+
+/* the channel: one line, the small keys (input mode, leave) share its row on the right */
+.w-discord:not(.dcf) .dc-where {
+  grid-row: 1; grid-column: 1 / -1; align-self: center;
+  padding-inline-end: 76px;
+  font-size: 15px;
+  font-size: clamp(14px, 6.5cqmin, 20px);
+  font-weight: var(--sk-weight-strong);
+  line-height: 32px;
+}
+.w-discord:not(.dcf) .dc-kind { display: none; }
+.w-discord:not(.dcf) .dc-btn:not(.mute):not(.deaf) {
+  grid-row: 1; grid-column: 2 / -1; justify-self: end; align-self: center;
+  width: 32px; height: 32px; padding: 0; margin-block: 0; margin-inline-start: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; border-radius: 10px;
+  background: transparent; border-color: var(--sk-control-line); color: var(--muted);
+}
+.w-discord:not(.dcf) .dc-btn.mode { margin-inline-end: 38px; }
+.w-discord:not(.dcf) .dc-btn.chat { margin-inline-end: 76px; }
+.w-discord:not(.dcf) .dc-btn.share { margin-inline-end: 114px; }
+.w-discord:not(.dcf) .dc-btn.leave { color: var(--sk-danger); }
+.w-discord:not(.dcf) .dc-btn.mode.on { color: var(--warn); border-color: var(--warn); }
+
+/* who is here: a plain list, one person per row */
+.w-discord:not(.dcf) .dc-members {
+  grid-row: 2; align-self: stretch;
+  display: flex; flex-direction: column; flex-wrap: nowrap; gap: 0;
+  overflow-y: auto; scrollbar-width: none; min-height: 0;
+}
+.w-discord:not(.dcf) .dc-members::-webkit-scrollbar { display: none; }
+.w-discord:not(.dcf) .dc-member {
+  flex: none; display: flex; align-items: center; gap: 9px;
+  padding: 5px 2px; border-radius: 0; background: none; box-shadow: none;
+  border-bottom: 1px solid var(--sk-row-line);
+  font-size: 13px;
+  font-size: clamp(13px, 5cqmin, 17px);
+  font-weight: var(--sk-weight-text); color: var(--text);
+  white-space: nowrap; overflow: hidden;
+}
+.w-discord:not(.dcf) .dc-member:last-child { border-bottom: 0; }
+.w-discord:not(.dcf) .dc-member .dc-ico { width: 22px; height: 22px; font-size: 11px; }
+.w-discord:not(.dcf) .dc-member.muted, .w-discord:not(.dcf) .dc-member.deaf { background: none; color: var(--muted); }
+/* their own mute / deafen mark goes to the end of the row */
+.w-discord:not(.dcf) .dc-member > .ico { order: 2; margin: 0; margin-inline-start: auto; color: var(--dim); }
+.w-discord:not(.dcf) .dc-member.speaking { box-shadow: none; color: var(--sk-speaking); }
+.w-discord:not(.dcf) .dc-member.speaking .dc-ico { box-shadow: 0 0 0 2px var(--sk-speaking); }
+
+/* Mute and Deafen: the two keys that matter, half the width each */
+.w-discord:not(.dcf) .dc-btn.mute, .w-discord:not(.dcf) .dc-btn.deaf {
+  grid-row: 3; margin: 0; padding: 0; width: auto;
+  display: flex; align-items: center; justify-content: center;
+  height: 56px;
+  height: clamp(48px, 24cqh, 76px);
+  font-size: 26px;
+  font-size: clamp(24px, 11cqh, 34px);
+  border-radius: var(--sk-radius-control);
+  background: var(--sk-control); border-color: var(--sk-control-line); color: var(--text);
+}
+.w-discord:not(.dcf) .dc-btn.mute { grid-column: 1; margin-inline-end: calc(var(--sk-gap) / 2); }
+.w-discord:not(.dcf) .dc-btn.deaf { grid-column: 2 / -1; margin-inline-start: calc(var(--sk-gap) / 2); }
+.w-discord:not(.dcf) .dc-btn.mute.on, .w-discord:not(.dcf) .dc-btn.deaf.on {
+  background: var(--sk-danger); border-color: var(--sk-danger); color: var(--sk-danger-ink);
+}
+
+/* a short, wide widget (one or two grid rows): the keys move to the right and take the full height */
+@container (max-height: 150px) and (min-width: 300px) {
+  .w-discord:not(.dcf) > *, .w-discord:not(.dcf) .dc-where, .w-discord:not(.dcf) .dc-btn:not(.mute):not(.deaf) { grid-column: 1 / 3; }
+  .w-discord:not(.dcf) .dc-members { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 2px 14px; }
+  .w-discord:not(.dcf) .dc-member { border-bottom: 0; padding: 2px 0; gap: 6px; }
+  .w-discord:not(.dcf) .dc-member > .ico { margin-inline-start: 0; }
+  .w-discord:not(.dcf) .dc-btn.mute, .w-discord:not(.dcf) .dc-btn.deaf {
+    grid-row: 1 / -1; height: auto; align-self: stretch;
+    width: clamp(64px, 16cqw, 96px);
+    margin: 0; margin-inline-start: var(--sk-gap);
+    font-size: clamp(24px, 34cqh, 34px);
+  }
+  .w-discord:not(.dcf) .dc-btn.mute { grid-column: 3; }
+  .w-discord:not(.dcf) .dc-btn.deaf { grid-column: 4; }
+}
+/* small and squarish: the same layout as the tall one with lower keys, so a couple of names still fit */
+@container (max-height: 150px) and (max-width: 299px) {
+  .w-discord:not(.dcf) .dc-btn.mute, .w-discord:not(.dcf) .dc-btn.deaf { height: 40px; font-size: 22px; }
+  .w-discord:not(.dcf) .dc-member { padding: 3px 2px; }
+}

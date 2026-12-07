@@ -141,7 +141,7 @@ const TOOLS = [
   {
     name: 'add_tasks',
     title: 'Adicionar tarefas',
-    description: "Adds tasks to the user's to-do list. Use when they say things like \"me lembra de X\", \"anota X\", \"põe X na lista\". One task per item; short, imperative, in the user's own words and language.",
+    description: "Adds tasks to the user's to-do list (\"Me lembra aí\"), shown on their desk phone. This is what the user means by \"me lembra aí de X\", \"me lembra de X\", \"anota X\", \"põe X na lista\": use this tool for those, not a scheduled message or reminder, unless they name a time to be pinged. One task per item; short, imperative, in the user's own words and language.",
     inputSchema: { type: 'object', properties: { texts: { type: 'array', items: { type: 'string', maxLength: MAX_TEXT }, minItems: 1, maxItems: 20 } }, required: ['texts'] },
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
@@ -226,8 +226,8 @@ async function rpc(env: Env, m: any): Promise<unknown | null> {
       return ok({
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: NAME, title: 'Me lembra aí', version: '1.0.0' },
-        instructions: "The user's personal to-do list. Add a task when they ask to be reminded of something or to note something down; list before changing a task, to get its id.",
+        serverInfo: { name: NAME, title: 'Me lembra aí', version: '1.1.0' },
+        instructions: "\"Me lembra aí\" is the user's personal to-do list, shown on their desk phone. When they say \"me lembra aí de X\", \"me lembra de X\" or \"anota X\", add X here with add_tasks: they mean this list, not a scheduled message or reminder (use those only when they name a time to be pinged). List before changing a task, to get its id.",
       });
     }
     case 'ping': return ok({});

@@ -1,31 +1,42 @@
-# Lista de tarefas do Claude no celular
+# Me lembra aí: a lista de tarefas compartilhada com o Claude
 
-A lista mora **no celular**. O Claude, em qualquer computador pareado, deixa pedidos no agente do PhoneBox daquele
-computador, e o celular aplica esses pedidos e publica a lista de volta.
+A lista mora numa **função do Supabase** (`personal/me-lembra-ai`). Todo mundo fala com ela pela internet, então a
+lista é a mesma em qualquer lugar, não importa a qual computador o celular está conectado.
 
 ```
-Claude (Windows) ─┐                         ┌─ claude-tasks-inbox  (pedidos: add, done, edit…)
-                  ├─ tasks.py → agente local ┤
-Claude (Mac) ─────┘                         └─ claude-tasks        (a lista, publicada pelo celular)
-                                   ▲
-                    celular: aplica os pedidos a cada 15 s e guarda a lista
+Claude (app do celular, claude.ai, Chat) ── conector ─┐
+Claude Code (Windows, Mac) ── tasks.py ───────────────┼── função me-lembra-ai ── tabela (textos criptografados)
+celular: widget Checklist "@claude" ──────────────────┘
 ```
 
-- Conectado a um computador, o celular aplica os pedidos de lá em até 15 s.
-- Os pedidos feitos no outro computador esperam no agente de lá e entram quando o celular se conecta a ele.
+- O texto de cada tarefa é criptografado (AES-256-GCM) antes de ir para a tabela. A chave fica nos segredos da função.
+- A função só responde a quem tem o segredo que vai no endereço. A tabela é fechada para a API pública do projeto.
 - Tocar numa tarefa no celular marca ou desmarca. A tarefa feita fica riscada por um dia e depois some.
+- O celular guarda uma cópia: sem internet ele mostra a última lista, e os toques esperam numa fila.
+
+## O endereço (segredo)
+
+O endereço da função é a senha da lista. Ele **nunca** entra neste repositório (o fork é público). Em cada computador
+ele fica em `~/.phonebox-keys/me-lembra-ai.env`:
+
+| Linha | Para quê |
+|---|---|
+| `ML_BASE_URL` | o script `tasks.py` e a 2ª linha do widget no celular |
+| `ML_CONNECTOR_URL` | conector personalizado na conta do Claude (Configurações › Conectores) |
+| `ML_TOKEN`, `ML_KEY` | os segredos da função no Supabase (`ML_KEY` é a chave de criptografia: sem ela a lista não abre) |
 
 ## No celular
 
-No editor de layout, adicione um widget **Checklist** e deixe em *Itens* só a linha:
+No editor de layout, adicione um widget **Checklist** e deixe em *Itens* duas linhas:
 
 ```
 @claude
+<o valor de ML_BASE_URL>
 ```
 
-O título do widget fica como você quiser (o padrão é "Tarefas").
+A segunda linha só é necessária uma vez: o celular guarda o endereço. O título do widget fica como você quiser.
 
-## Comandos (para o Claude)
+## Comandos (para o Claude Code)
 
 ```sh
 python personal/tasks/tasks.py list            # a lista, numerada
@@ -37,5 +48,18 @@ python personal/tasks/tasks.py rm 2
 python personal/tasks/tasks.py clear-done
 ```
 
-Só biblioteca padrão. No Mac use `python3`. O agente é `http://127.0.0.1:8765`; outro endereço vai em
-`PHONEBOX_AGENT`.
+Só biblioteca padrão. No Mac use `python3`. A skill `me-lembra-ai` (em `.claude/skills/`, fora do git) ensina o Claude
+a usar isso.
+
+## A função
+
+O código está em `personal/me-lembra-ai/supabase/functions/me-lembra-ai/` (`core.ts` é a lógica, `index.ts` liga no
+banco). Ela cria a própria tabela (`ml_tasks`) no primeiro uso. Para publicar de novo depois de mudar o código, com o
+CLI do Supabase logado na conta do projeto:
+
+```sh
+cd personal/me-lembra-ai
+supabase functions deploy me-lembra-ai --project-ref <ref do projeto> --no-verify-jwt --use-api
+```
+
+`--no-verify-jwt` é necessário: o controle de acesso é o segredo no endereço.

@@ -7,6 +7,7 @@ import './appearance.js';
 import './tones.js';
 import { batteryReminder } from './battery-reminder.js';
 import { cached } from './widgets/helpers.js';
+import { phoneReminders, withPhoneEvents } from './phone-calendar.js'; // personal build
 import './widgets/basic.js';
 import './widgets/stack.js';
 import './widgets/time.js';
@@ -31,6 +32,7 @@ import './widgets/octoprint.js';
 import './widgets/websites.js';
 import './widgets/pet.js';
 import './widgets/phoneapps.js';
+import './phone-tasks.js'; // personal build: Claude's task list, after the widgets (it wraps the Checklist)
 
 // PhoneBox desk panel. Pages are grids of widgets, designed in the agent's settings page.
 // A phone is 12 × 6. A tablet keeps the 12 columns and adds rows, so the page holds more widgets.
@@ -79,7 +81,7 @@ export const $ = (id) => document.getElementById(id);
 // the panel's own frames receive (MainActivity.bridgeKey). This wrapper adds it.
 const BRIDGE = ['battery', 'buzz', 'haptic', 'is24Hour', 'pcs', 'connectionSettings', 'selectPc', 'forgetPc', 'setBrightness', 'setHomeScreen', 'setOrientation',
   'setPinned', 'setVolumeKeys', 'setStandby', 'setLanguage', 'transport', 'sensors', 'version', 'canListen', 'listen', 'stopListening', 'cancelListening', 'trackpad', 'canWake', 'wakePc', 'openBridge', 'phoneMedia', 'phoneMediaArt', 'phoneMediaControl', 'phoneAudio', 'phoneVolume', 'phoneMute', 'openGitHubPullRequest', 'nextAlarm', 'openAlarms', 'setTorch',
-  'phoneApps', 'launchApp', 'updateApp'];
+  'phoneApps', 'launchApp', 'updateApp', 'phoneCalendar', 'askPhoneCalendar'];
 export const bridge = typeof Android === 'undefined' ? null : Object.fromEntries(BRIDGE.filter((m) => typeof Android[m] === 'function')
   .map((m) => [m, (...args) => Android[m](window.__phoneboxKey || '', ...args)]));
 // Live preview inside the agent's layout editor: the layout comes from the editor (unsaved), not from the agent.
@@ -3981,12 +3983,16 @@ export async function loadConfig() {
 const localDay = (ms) => { const d = new Date(ms); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime(); };
 export async function loadCalendar() {
   try {
-    const cal = await api('/calendar');
+    // personal build: the phone's own calendars too, also when the agent's cannot be read
+    const cal = withPhoneEvents(await api('/calendar').catch(() => null), bridge);
+    if (!cal) return;
     cal.events = (cal.events || []).map((e) => (e.allDay ? { ...e, start: localDay(e.start), end: localDay(e.end) } : e)).sort((a, b) => a.start - b.start);
     D.calendar = cal;
     emit('calendar');
   } catch (_) {}
 }
+window.onPhoneCalendar = () => loadCalendar(); // personal build: Android answered the calendar permission
+phoneReminders(bridge, handleNotify); // personal build: a reminder before each meeting of the phone's calendars
 
 export async function loadQuotas() {
   try { D.quotas = await api('/quotas'); emit('quotas'); } catch (_) {}

@@ -916,6 +916,8 @@ class MainActivity : Activity(), SensorEventListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == Dictation.PERMISSION_REQUEST)
             dictation.onPermission(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        if (requestCode == PhoneCalendar.PERMISSION_REQUEST && !destroyed && hasWeb) // personal build
+            web.evaluateJavascript("window.onPhoneCalendar && window.onPhoneCalendar()", null)
     }
 
     private fun pushPhoneMedia(json: String) {
@@ -1134,6 +1136,16 @@ class MainActivity : Activity(), SensorEventListener {
         @JavascriptInterface
         fun phoneMediaControl(key: String, action: String, ms: Double): Boolean =
             ok(key) && phoneMediaOn() && PhoneMediaMonitor.control(action, if (ms.isFinite()) ms.toLong() else 0L)
+
+        /** Personal build: the phone's own calendars for the next [days] (see [PhoneCalendar]), or "null" without the key. */
+        @JavascriptInterface
+        fun phoneCalendar(key: String, days: Int): String = if (ok(key)) PhoneCalendar.events(applicationContext, days) else "null"
+
+        /** Personal build: Android's question for the calendar permission; the answer calls window.onPhoneCalendar. */
+        @JavascriptInterface
+        fun askPhoneCalendar(key: String) {
+            if (ok(key)) runOnUiThread { if (!destroyed) PhoneCalendar.ask(this@MainActivity) }
+        }
 
         @JavascriptInterface
         fun trackpad(key: String, type: String, dx: Float, dy: Float, delta: Float) {

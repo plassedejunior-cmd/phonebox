@@ -1,0 +1,134 @@
+<!-- personal build: the ExitLag widget. Paste into a "Custom HTML" widget (install-widget.py does it).
+     Draws the value exitlag_bridge.py pushes under the key "exitlag"; CPU and GPU come from the panel's own state.
+     Chromium 83 (old Android WebView): no flex gap, no inset, no aspect-ratio. Sizes are rem, set from the frame's size. -->
+<style>
+  :root { --ok: #2dd4a7; --warn: #f5b340; --bad: #ef4444; --ink: #eef2f6; --dim: #8a94a3; --line: rgba(255,255,255,.08); --lvl: var(--dim); }
+  * { box-sizing: border-box; }
+  body { padding: .7rem .9rem; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-row-gap: .4rem; }
+  .head { display: flex; align-items: center; min-width: 0; font-size: 1rem; font-weight: 600; }
+  .dot { flex: none; width: .6rem; height: .6rem; border-radius: 50%; background: var(--lvl); margin-right: .5rem; }
+  .on .dot { box-shadow: 0 0 .5rem var(--lvl); }
+  #game { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #route { flex: 1; min-width: 0; margin-left: .5rem; color: var(--dim); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #brand { flex: none; margin-left: .5rem; color: var(--dim); font-size: .75rem; font-weight: 700; letter-spacing: .12em; }
+  .main { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-column-gap: 1.1rem; align-items: center; min-height: 0; }
+  .tall .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-row-gap: .3rem; }
+  .big { line-height: .9; white-space: nowrap; }
+  #ping { font-size: 5.6rem; font-weight: 700; color: var(--lvl); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+  .tall #ping { font-size: 4.2rem; }
+  .ms { font-size: 1.3rem; font-weight: 600; color: var(--dim); margin-left: .25rem; }
+  .cap { margin-top: .45rem; font-size: .68rem; font-weight: 700; color: var(--dim); letter-spacing: .12em; }
+  .graph { position: relative; height: 100%; min-height: 0; }
+  svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+  #line { fill: none; stroke: var(--lvl); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  #area { fill: var(--lvl); opacity: .13; }
+  #lost { stroke: var(--bad); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  .range { position: absolute; right: 0; font-size: .65rem; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #hi { top: 0; } #lo { bottom: 0; }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: .45rem; }
+  .tall .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tall .stats .opt { display: none; }
+  .stat b { display: block; font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat b small { font-size: .8rem; font-weight: 600; color: var(--dim); margin-left: .12rem; }
+  .stat span { font-size: .62rem; font-weight: 700; color: var(--dim); letter-spacing: .12em; }
+  .stat .w { color: var(--warn); } .stat .e { color: var(--bad); }
+  .rest { grid-row: 2 / 4; display: none; flex-direction: column; justify-content: center; min-height: 0; }
+  .rest h1 { margin: 0; font-size: 1.9rem; font-weight: 700; }
+  .rest p { margin: .35rem 0 0; font-size: .95rem; color: var(--dim); }
+  .rest .last { margin-top: .9rem; padding-top: .7rem; border-top: 1px solid var(--line); }
+  .rest .last b { color: var(--ink); font-weight: 600; }
+  .off .main, .off .stats { display: none; } .off .rest { display: flex; }
+</style>
+<div class="head"><i class="dot"></i><span id="game">ExitLag</span><span id="route"></span><span id="brand">EXITLAG</span></div>
+<div class="main">
+  <div class="big"><span id="ping">–</span><span class="ms">ms</span><div class="cap">PING ATÉ O NÓ</div></div>
+  <div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="area"></path><path id="line"></path><path id="lost"></path></svg>
+    <span class="range" id="hi"></span><span class="range" id="lo"></span></div>
+</div>
+<div class="stats">
+  <div class="stat"><b id="jit">–</b><span>JITTER</span></div>
+  <div class="stat"><b id="loss">–</b><span>PERDA</span></div>
+  <div class="stat"><b id="fps">–</b><span>FPS</span></div>
+  <div class="stat opt"><b id="cpu">–</b><span>CPU</span></div>
+  <div class="stat opt"><b id="gpu">–</b><span>GPU</span></div>
+</div>
+<div class="rest"><h1 id="rt"></h1><p id="rs"></p><p class="last" id="rl"></p></div>
+<script>
+(function () {
+  var KEY = 'exitlag', $ = function (id) { return document.getElementById(id); }, root = document.documentElement;
+  var num = function (v) { return typeof v === 'number' && isFinite(v); };
+  // value plus a small unit; `cls` colours it (w: worth a look, e: bad)
+  function put(id, v, unit, cls) {
+    var el = $(id); el.textContent = num(v) ? String(v) : '–'; el.className = cls || '';
+    if (num(v) && unit) { var u = document.createElement('small'); u.textContent = unit; el.appendChild(u); }
+  }
+  function fit() {
+    var w = innerWidth, h = innerHeight, tall = w / h < 1.7;
+    document.body.classList.toggle('tall', tall);
+    root.style.fontSize = Math.max(7, tall ? Math.min(w / 17, h / 15) : Math.min(w / 40, h / 18.5)) + 'px';
+  }
+  addEventListener('resize', fit); fit();
+
+  function graph(hist) {
+    var n = hist.length, ok = hist.filter(num);
+    if (n < 2 || !ok.length) { $('line').setAttribute('d', ''); $('area').setAttribute('d', ''); $('lost').setAttribute('d', ''); $('hi').textContent = $('lo').textContent = ''; return; }
+    // from zero, and never tighter than 60 ms: a 5 ms wobble must not look like a spike
+    var lo = 0, hi = Math.max.apply(null, ok), span = Math.max(Math.ceil(hi * 1.15 / 10) * 10, 60);
+    var top = lo + span, x = function (i) { return (i / (n - 1) * 100).toFixed(2); }, y = function (v) { return (8 + (top - v) / span * 84).toFixed(2); };
+    var d = '', lost = '', first = null, last = null, pen = false;
+    hist.forEach(function (v, i) {
+      if (!num(v)) { lost += 'M' + x(i) + ' 78V100'; pen = false; return; }
+      d += (pen ? 'L' : 'M') + x(i) + ' ' + y(v); pen = true; if (first === null) first = i; last = i;
+    });
+    $('line').setAttribute('d', d); $('lost').setAttribute('d', lost);
+    // the fill ignores gaps: one shape under every measured point
+    var a = ''; hist.forEach(function (v, i) { if (num(v)) a += (a ? 'L' : 'M') + x(i) + ' ' + y(v); });
+    $('area').setAttribute('d', a ? a + 'L' + x(last) + ' 100L' + x(first) + ' 100Z' : '');
+    $('hi').textContent = Math.round(top); $('lo').textContent = Math.round(lo);
+  }
+
+  function rest(title, sub, last) {
+    document.body.className = document.body.className.replace(/\b(on|off)\b/g, '').trim() + ' off';
+    root.style.setProperty('--lvl', 'var(--dim)');
+    $('game').textContent = 'ExitLag'; $('route').textContent = '';
+    $('rt').textContent = title; $('rs').textContent = sub;
+    var el = $('rl'); el.textContent = ''; el.style.display = last ? '' : 'none';
+    if (!last) return;
+    var b = document.createElement('b'); b.textContent = 'Última sessão' + (last.game ? ' · ' + last.game : '');
+    var bits = [];
+    if (num(last.avg)) bits.push(last.avg + ' ms de média');
+    if (num(last.min) && num(last.max)) bits.push(last.min + '–' + last.max + ' ms');
+    if (num(last.loss)) bits.push(last.loss + '% de perda');
+    if (last.duration) bits.push(String(last.duration));
+    el.appendChild(b); el.appendChild(document.createElement('br')); el.appendChild(document.createTextNode(bits.join(' · ')));
+  }
+
+  function draw(push) {
+    var item = push && push[KEY], d = item && item.data;
+    if (!d || typeof d !== 'object') return rest('Sem dados', 'O coletor do ExitLag não está rodando neste computador.', null);
+    if (d.state === 'off') return rest('ExitLag fechado', 'Abra o ExitLag para ver o ping.', d.last);
+    if (d.state !== 'on' || !d.ping) return rest('Sem rota ativa', 'ExitLag aberto' + (d.plan ? ' · plano ' + d.plan : '') + ', nenhum jogo conectado.', d.last);
+    var p = d.ping, now = p.now, loss = num(p.loss) ? p.loss : 0;
+    var lvl = !num(now) || loss >= 5 || now >= 120 ? 'bad' : loss >= 2 || now >= 60 ? 'warn' : 'ok';
+    document.body.className = document.body.className.replace(/\b(on|off)\b/g, '').trim() + ' on';
+    root.style.setProperty('--lvl', 'var(--' + lvl + ')');
+    $('game').textContent = d.game || 'Conectado';
+    $('route').textContent = d.route || d.node || '';
+    $('ping').textContent = num(now) ? now : '×';
+    put('jit', num(p.jitter) ? Math.round(p.jitter * 10) / 10 : null, 'ms', p.jitter >= 15 ? 'e' : p.jitter >= 8 ? 'w' : '');
+    put('loss', num(p.loss) ? Math.round(p.loss) : null, '%', loss >= 5 ? 'e' : loss >= 2 ? 'w' : '');
+    put('fps', d.fps, '', '');
+    graph(Array.isArray(p.hist) ? p.hist : []);
+  }
+
+  function pc(s) {
+    var c = s && s.pc, g = c && c.gpu;
+    put('cpu', c && num(c.cpu) ? Math.round(c.cpu) : null, '%', c && c.cpu >= 90 ? 'w' : '');
+    put('gpu', g && num(g.util) ? Math.round(g.util) : null, g && num(g.temp) ? '% ' + Math.round(g.temp) + '°' : '%', g && g.temp >= 85 ? 'e' : '');
+  }
+
+  draw(null);
+  phonebox.on('push', draw);
+  phonebox.on('state', pc);
+})();
+</script>

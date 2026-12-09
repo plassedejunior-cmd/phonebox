@@ -23,8 +23,11 @@
   #line { fill: none; stroke: var(--lvl); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
   #area { fill: var(--lvl); opacity: .13; }
   #lost { stroke: var(--bad); stroke-width: 3; vector-effect: non-scaling-stroke; }
-  .range { position: absolute; right: 0; font-size: .65rem; color: var(--dim); font-variant-numeric: tabular-nums; }
-  #hi { top: 0; } #lo { bottom: 0; }
+  #ref { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 4 4; opacity: .7; vector-effect: non-scaling-stroke; }
+  .range { position: absolute; right: 0; margin-top: -.4rem; font-size: .65rem; line-height: .8rem; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #lo { margin-top: -.8rem; }
+  .spk { position: absolute; width: .5rem; height: .5rem; margin: -.25rem 0 0 -.25rem; border-radius: 50%; background: var(--lvl); border: 2px solid rgba(0,0,0,.55); }
+  .clip { position: absolute; top: -.2rem; font-size: .62rem; font-weight: 700; color: var(--bad); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: .45rem; }
   .tall .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tall .stats .opt { display: none; }
@@ -42,8 +45,8 @@
 <div class="head"><i class="dot"></i><span id="game">ExitLag</span><span id="route"></span><span id="brand">EXITLAG</span></div>
 <div class="main">
   <div class="big"><span id="ping">–</span><span class="ms">ms</span><div class="cap">PING ATÉ O NÓ</div></div>
-  <div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="area"></path><path id="line"></path><path id="lost"></path></svg>
-    <span class="range" id="hi"></span><span class="range" id="lo"></span></div>
+  <div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><g id="bands"></g><path id="ref"></path><path id="area"></path><path id="line"></path><path id="lost"></path></svg>
+    <div id="marks"></div><div id="ticks"></div></div>
 </div>
 <div class="stats">
   <div class="stat"><b id="jit">–</b><span>JITTER</span></div>
@@ -69,22 +72,79 @@
   }
   addEventListener('resize', fit); fit();
 
-  function graph(hist) {
-    var n = hist.length, ok = hist.filter(num);
-    if (n < 2 || !ok.length) { $('line').setAttribute('d', ''); $('area').setAttribute('d', ''); $('lost').setAttribute('d', ''); $('hi').textContent = $('lo').textContent = ''; return; }
-    // from zero, and never tighter than 60 ms: a 5 ms wobble must not look like a spike
-    var lo = 0, hi = Math.max.apply(null, ok), span = Math.max(Math.ceil(hi * 1.15 / 10) * 10, 60);
-    var top = lo + span, x = function (i) { return (i / (n - 1) * 100).toFixed(2); }, y = function (v) { return (8 + (top - v) / span * 84).toFixed(2); };
+  // The scale is a reference scale, not the window's min/max: from 0, a ceiling of 100 ms that steps up to
+  // 150 / 200 / 300 only while a value in the window needs it, and anything above 300 is clipped with its real value.
+  // A 13 -> 15 ms wobble stays a flat line; a jump to 180 ms crosses the dashed 150 line into the red band.
+  var STEPS = [100, 150, 200, 300], HARD = 300, REF = 150, SPIKE = 30, PT = 6;
+  var BANDS = [[0, 50, 'rgba(45,212,167,.08)'], [50, 100, 'rgba(255,255,255,.025)'], [100, 150, 'rgba(245,179,64,.08)'], [150, 1e9, 'rgba(239,68,68,.10)']];
+  var hist = [], ceil = STEPS[0], goal = STEPS[0], anim = 0;
+
+  function el(tag, cls, text) { var e = document.createElement(tag); e.className = cls; if (text != null) e.textContent = text; return e; }
+  function median(a) { var s = a.slice().sort(function (p, q) { return p - q; }); return s[s.length >> 1]; }
+
+  function graph(h) {
+    hist = h; var ok = h.filter(num);
+    // the ceiling the window needs; it moves there (up or down) over a few frames, never in one jump
+    var mx = ok.length ? Math.max.apply(null, ok) : 0; goal = HARD;
+    for (var i = 0; i < STEPS.length; i++) if (STEPS[i] >= mx) { goal = STEPS[i]; break; }
+    if (goal !== ceil && !anim) anim = requestAnimationFrame(step);
+    render();
+  }
+  function step() {
+    anim = 0; ceil += (goal - ceil) * .18;
+    if (Math.abs(goal - ceil) < .5) ceil = goal; else anim = requestAnimationFrame(step);
+    render();
+  }
+
+  function render() {
+    var n = hist.length, ok = hist.filter(num), marks = $('marks'), ticks = $('ticks');
+    marks.textContent = ''; ticks.textContent = '';
+    if (n < 2 || !ok.length) { ['line', 'area', 'lost', 'ref'].forEach(function (k) { $(k).setAttribute('d', ''); }); $('bands').textContent = ''; return; }
+    var x = function (i) { return i / (n - 1) * 100; }, y = function (v) { return PT + (1 - Math.min(v, ceil) / ceil) * (100 - PT); };
+    var f = function (v) { return v.toFixed(2); };
+
+    // quality bands behind the line: good, acceptable, worth a look, bad
+    var b = '';
+    BANDS.forEach(function (r) {
+      if (r[0] >= ceil) return;
+      var y1 = r[1] >= ceil ? 0 : y(r[1]);
+      b += '<rect x="0" y="' + f(y1) + '" width="100" height="' + f(y(r[0]) - y1) + '" fill="' + r[2] + '"/>';
+    });
+    $('bands').innerHTML = b;
+    $('ref').setAttribute('d', ceil >= REF - .5 ? 'M0 ' + f(y(REF)) + 'H100' : '');
+
     var d = '', lost = '', first = null, last = null, pen = false;
     hist.forEach(function (v, i) {
-      if (!num(v)) { lost += 'M' + x(i) + ' 78V100'; pen = false; return; }
-      d += (pen ? 'L' : 'M') + x(i) + ' ' + y(v); pen = true; if (first === null) first = i; last = i;
+      if (!num(v)) { lost += 'M' + f(x(i)) + ' 78V100'; pen = false; return; }
+      d += (pen ? 'L' : 'M') + f(x(i)) + ' ' + f(y(v)); pen = true; if (first === null) first = i; last = i;
     });
     $('line').setAttribute('d', d); $('lost').setAttribute('d', lost);
     // the fill ignores gaps: one shape under every measured point
-    var a = ''; hist.forEach(function (v, i) { if (num(v)) a += (a ? 'L' : 'M') + x(i) + ' ' + y(v); });
-    $('area').setAttribute('d', a ? a + 'L' + x(last) + ' 100L' + x(first) + ' 100Z' : '');
-    $('hi').textContent = Math.round(top); $('lo').textContent = Math.round(lo);
+    var a = ''; hist.forEach(function (v, i) { if (num(v)) a += (a ? 'L' : 'M') + f(x(i)) + ' ' + f(y(v)); });
+    $('area').setAttribute('d', a ? a + 'L' + f(x(last)) + ' 100L' + f(x(first)) + ' 100Z' : '');
+
+    // clipped values get their real number on top; a reading 30 ms over the window's median gets a dot
+    var med = median(ok);
+    hist.forEach(function (v, i) {
+      if (!num(v)) return;
+      if (v > HARD) {
+        var c = el('span', 'clip', '▲ ' + Math.round(v));
+        if (x(i) > 70) { c.style.right = f(100 - x(i)) + '%'; } else c.style.left = f(x(i)) + '%';
+        marks.appendChild(c); return;
+      }
+      var prev = hist[i - 1], next = hist[i + 1];
+      if (v - med > SPIKE && !(num(prev) && prev > v) && !(num(next) && next > v)) {
+        var s = el('span', 'spk'); s.style.left = f(x(i)) + '%'; s.style.top = f(y(v)) + '%'; marks.appendChild(s);
+      }
+    });
+
+    // labels: 0, the ceiling the window is heading to, and 150 when the dashed line is inside
+    var t = [[0, 'lo'], [goal, '']];
+    if (goal > REF) t.push([REF, '']);
+    t.forEach(function (k) {
+      var r = el('span', 'range', String(k[0])); if (k[1]) r.id = k[1];
+      r.style.top = f(y(Math.min(k[0], ceil))) + '%'; ticks.appendChild(r);
+    });
   }
 
   function rest(title, sub, last) {
@@ -109,7 +169,8 @@
     if (d.state === 'off') return rest('ExitLag fechado', 'Abra o ExitLag para ver o ping.', d.last);
     if (d.state !== 'on' || !d.ping) return rest('Sem rota ativa', 'ExitLag aberto' + (d.plan ? ' · plano ' + d.plan : '') + ', nenhum jogo conectado.', d.last);
     var p = d.ping, now = p.now, loss = num(p.loss) ? p.loss : 0;
-    var lvl = !num(now) || loss >= 5 || now >= 120 ? 'bad' : loss >= 2 || now >= 60 ? 'warn' : 'ok';
+    // the same ranges as the graph's bands: worth a look from 100 ms, bad from 150 ms
+    var lvl = !num(now) || loss >= 5 || now >= 150 ? 'bad' : loss >= 2 || now >= 100 ? 'warn' : 'ok';
     document.body.className = document.body.className.replace(/\b(on|off)\b/g, '').trim() + ' on';
     root.style.setProperty('--lvl', 'var(--' + lvl + ')');
     $('game').textContent = d.game || 'Conectado';

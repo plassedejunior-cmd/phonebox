@@ -3,7 +3,7 @@
 <h1 align="center">PhoneBox</h1>
 
 <p align="center">
-  <a href="../README.md">English</a> ·
+  <a href="README.upstream.md">English</a> ·
   <b>Türkçe</b> ·
   <a href="README.de.md">Deutsch</a> ·
   <a href="README.fr.md">Français</a> ·

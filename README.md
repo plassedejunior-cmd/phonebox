@@ -42,7 +42,7 @@ servem mais como exemplo do que como algo pronto para instalar. Para usar o Phon
 
 ## Branches
 
-- `skin/discord-pilot`: onde fica esta variação.
+- `exitlag-modded`: a branch principal desta variação, e a padrão do repositório.
 - `main`: cópia do `main` do projeto original, sem as mudanças daqui (pode estar atrás do original).
 
 ## Licença e créditos

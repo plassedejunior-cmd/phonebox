@@ -35,7 +35,12 @@
      on this PC. The session's time is the client's routing session, or, on the Router, counted here from when the
      game showed up. A session outlives a change of game: with no game its clock stops and its form stays, and only
      IDLE minutes without one end it. With ExitLag closed it rests in the base form. Anywhere else (the browser, or #sim) the made-up
-     network and session stay. (a game left behind another window does not count; closing it ends the session
+     network and session stay.
+     Built with EMBED_BUILD it is the mascot of the ExitLag page's version with it (install_page.py rota): the small
+     widget without the clock, in a frame of that page, with the games of this PC (the Router's, and the client's
+     apps) orbiting it as their ExitLag icons; a new form then covers the whole page (the frame is grown by the page),
+     and so does the shop, which a tap on the mascot opens there (closed by its button, or after a minute untouched).
+     The small widget's tap and its new forms take the panel to that page (DATA_PAGE). (a game left behind another window does not count; closing it ends the session
      and the mascot goes back to its base). The session here is made up and runs on the real clock.
      The effects use the particle model of the Feast engine (C:\Feast\engine\fx): the same Emitter fields and the
      same integration, redone on a 2D canvas, since the engine itself (C++ on SDL3 / Direct3D 12) does not run in the
@@ -82,6 +87,14 @@
                         background-size: 3.1rem 2.7rem, 4.3rem 3.9rem; background-position: 0 0, 1.2rem 1.6rem; opacity: .7; }
   .shaker { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
   .stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  /* layers: the aura behind, then what orbits behind it, the mascot, what orbits in front, the sparks in front */
+  #back { z-index: 0; } #mascot { z-index: 2; } #front { z-index: 4; }
+  .orb { position: absolute; left: 0; top: 0; width: 2.875rem; height: 2.875rem; margin: -1.4375rem 0 0 -1.4375rem; border-radius: .625rem;
+         overflow: hidden; background: #191d24; border: 2px solid var(--lv); box-shadow: 0 0 .625rem var(--lv); display: none; }
+  html.embed .orb { display: block; }
+  .orb img { width: 100%; height: 100%; display: block; }
+  .orb b { display: block; width: 100%; line-height: 2.625rem; text-align: center; font-size: 1rem; font-weight: 700; color: var(--ink); }
+  .orb.bg { opacity: .5; border-color: #555c68; box-shadow: none; }
   /* one cell of the atlas (240×400, build_atlas.py) at .68 of its size; the feet are 6 px above the cell's bottom, on the floor */
   #mascot { position: absolute; left: 50%; bottom: 4.37rem; width: 10.2rem; height: 17rem; margin-left: -5.1rem; transform-origin: 50% 100%; }
   #mascot > * { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
@@ -114,6 +127,10 @@
 
   /* ── the shop ── */
   .shop { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #shopClose { display: none; flex: none; width: 2.25rem; height: 2.25rem; margin-left: .5rem; padding: 0; border-radius: .375rem; border: 1px solid var(--line);
+               background: transparent; align-items: center; justify-content: center; }
+  #shopClose svg { width: 1rem; height: 1rem; stroke: var(--ink); }
+  html.inshop #shopClose { display: flex; }
   .top { height: 2.25rem; flex: none; display: flex; align-items: center; }
   .top h1 { margin: 0 1rem 0 0; font-size: 1.25rem; line-height: 1.5rem; font-weight: 700; }
   .tabs { display: flex; }
@@ -159,6 +176,8 @@
   html.mini.wide .next .l span { display: block; margin: 0; }
   html.mini.wide .next .l b { display: block; font-size: 1.125rem; line-height: 1.5rem; }
   html.mini.wide #toast { right: auto; width: 60%; bottom: .5rem; }
+  html.embed #clock { display: none; }
+  html.embed.wide .form { top: 1.1rem; }
   html.mini #cineSpr { width: 10.2rem; height: 17rem; margin-left: -5.1rem; bottom: 0; }
   html.mini #cineTxt { right: .75rem; }
   html.mini #cineTxt small { font-size: .6875rem; letter-spacing: .2rem; }
@@ -222,7 +241,8 @@
   </div>
 
   <div class="shop">
-    <div class="top"><h1>Loja</h1><div class="tabs" id="tabs"></div><div class="bal tn"><i class="gem"></i><span id="bal">0</span></div></div>
+    <div class="top"><h1>Loja</h1><div class="tabs" id="tabs"></div><div class="bal tn"><i class="gem"></i><span id="bal">0</span></div>
+      <button id="shopClose" aria-label="Fechar a loja"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <div class="grid" id="grid"></div>
     <div class="rule">A primeira forma ao abrir um jogo e as outras aos 5, 15, 30 e 60 min jogando. Trocar de jogo não zera: sem jogo a contagem pausa, e só zera depois de 8 min.</div>
   </div>
@@ -251,17 +271,21 @@
 
   // ── scale: 1rem = 16 px on the 904×400 design ──
   var PANEL = !!window.phonebox, SHOW_FPS = false, K = 1; // PANEL: inside the panel's Custom HTML widget
-  var MINI_BUILD = false, MINI = MINI_BUILD || /mini/.test(location.hash); // the small widget
+  var MINI_BUILD = false, EMBED_BUILD = false, EMBED = EMBED_BUILD || /embed/.test(location.hash); // the small widget; in the ExitLag page
+  var MINI = MINI_BUILD || EMBED || /mini/.test(location.hash);
+  // the ExitLag page with the mascot: where the small widget takes the panel (a tap, a new form)
+  var DATA_PAGE = 'router-mascot', shopOpen = false, shopTouch = 0, sentFull = false;
   var MX = .5, FLOOR_UP = 74; // where the mascot stands: across the stage, and its feet above the stage's bottom
   function fit() {
     var w = window.innerWidth, h = PANEL || MINI ? window.innerHeight : window.innerHeight - $('proto').offsetHeight - 24;
     var wide = MINI && w / h > 1.25;
-    document.documentElement.className = (PANEL ? 'panel' : '') + (MINI ? ' mini' : '') + (wide ? ' wide' : '');
+    document.documentElement.className = (PANEL ? 'panel' : '') + (MINI ? ' mini' : '') + (EMBED && !shopOpen ? ' embed' : '')
+      + (shopOpen ? ' inshop' : '') + (wide ? ' wide' : '');
     if (!MINI) K = Math.max(.3, Math.min(w / 904, h / 400));
     else if (wide) { K = Math.max(.2, Math.min(w / 448, h / 288)); MX = .3; FLOOR_UP = 30; }
     else { K = Math.max(.2, Math.min(w / 232, h / 360)); MX = .5; FLOOR_UP = 74; } // upright: a 14.5×22.5rem design
     document.documentElement.style.fontSize = (16 * K) + 'px';
-    sizeCanvas(back); sizeCanvas(front); if (cine) sizeCine();
+    sizeCanvas(back); sizeCanvas(front); if (cine) sizeCine(); placeOrbit();
   }
 
   // ── the forms: one per game that reached the mark ──
@@ -286,18 +310,73 @@
   var REAL = (PANEL || /real/.test(location.hash)) && !/sim/.test(location.hash); // #real: in the browser, fed by __push
   // the session on the real data: acc, the seconds played, counted here from the panel's values (and set from the
   // client's routing session when a widget starts mid-game); idle, since when no game has been open
-  var real = { src: null, game: null, acc: 0, wall: 0, idle: 0, games: {}, at: 0, hits: [], hitGap: 0, seen: 0, form: -1, reached: 0 };
-  // when the session last reached a new form: the full screen plays for one reached a moment ago, also on a page that
-  // was not on screen (its frames stop, the panel's messages do not); the first value only says where the session is
-  function noteForm() {
-    sessionNow(); var f = formAt(mins);
-    if (f > real.form && real.form >= 0) real.reached = Date.now();
-    real.form = f;
-  }
+  var real = { src: null, game: null, acc: 0, wall: 0, idle: 0, games: {}, at: 0, hits: [], hitGap: 0, seen: 0, form: -1 };
+  // the form the session is at, once values come
+  function noteForm() { sessionNow(); real.form = formAt(mins); }
   function hereGame(rt) { // the Router's game of this PC: one running here, else what it carries for it
     var gs = rt.games || [], run = null, any = null;
     for (var i = 0; i < gs.length; i++) if (gs[i] && gs[i].here) { if (!any) any = gs[i]; if (!gs[i].background && !run) run = gs[i]; }
     return { run: run, any: run || any };
+  }
+  // ── the games of this PC, orbiting it (EMBED) ──
+  // ICONS: ExitLag's icon of each app id, the file under ICON_CDN (install_page.py writes them in from ExitLag's
+  // storage.db); a game the agent sends with an icon of its own uses that one
+  var ICONS = {}; // ICONS_MAP
+  var ICON_CDN = 'https://images-cdn.exitlag.net/application/icon/', iconByName = null, orbs = [], orbKey = '', orbT = 0, orbC = null;
+  function norm(n) { return String(n || '').toLowerCase().replace(/\s+/g, '_'); }
+  function iconFor(o) {
+    if (o.icon) return o.icon;
+    if (o.id != null && ICONS[o.id]) return ICON_CDN + ICONS[o.id];
+    if (!iconByName) { // "counter-strike_2_1209_1761157748968.png" → "counter-strike_2", by the id in it
+      iconByName = {};
+      for (var k in ICONS) { var f = ICONS[k], at = f.indexOf('_' + k); iconByName[(at > 0 ? f.slice(0, at) : f.replace(/\.\w+$/, '')).toLowerCase()] = f; }
+    }
+    var f2 = iconByName[norm(o.name)];
+    return f2 ? ICON_CDN + f2 : o.name === 'All Games' ? ICON_CDN + 'default.png' : null;
+  }
+  function readOrbit(cl, rt) {
+    if (!EMBED) return;
+    var list = [], seen = {};
+    function add(name, id, icon, bg) { if (!name || seen[name] || list.length >= 6) return; seen[name] = 1; list.push({ name: name, id: id, icon: icon, bg: bg }); }
+    if (cl && cl.state === 'on') (cl.apps || []).forEach(function (a) { add(a.name, null, a.icon, !!cl.game && a.name !== cl.game); });
+    if (rt && rt.state === 'on') (rt.games || []).forEach(function (g) { if (g && g.here) add(g.name, g.app, g.icon, !!g.background); });
+    var key = list.map(function (o) { return o.name + (o.bg ? '~' : ''); }).join('|');
+    if (key === orbKey) return;
+    orbKey = key;
+    for (var i = 0; i < orbs.length; i++) orbs[i].el.parentNode.removeChild(orbs[i].el);
+    orbs = list.map(function (o) {
+      var el = document.createElement('div'), url = iconFor(o);
+      el.className = 'orb' + (o.bg ? ' bg' : ''); el.title = o.name;
+      if (url) { var im = document.createElement('img'); im.src = url; im.alt = ''; im.onerror = function () { el.textContent = ''; el.appendChild(initials(o.name)); }; el.appendChild(im); }
+      else el.appendChild(initials(o.name));
+      $('shaker').appendChild(el);
+      return { el: el, o: o };
+    });
+  }
+  function initials(n) { var b = document.createElement('b'); b.textContent = String(n || '?').replace(/[^A-Za-z0-9 ]/g, '').split(' ').map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); return b; }
+  function placeOrbit() { // the middle of its body and the orbit's size, in design pixels of the stage
+    var m = $('mascot');
+    orbC = { x: (m.offsetLeft + m.offsetWidth / 2) / K, y: (m.offsetTop + m.offsetHeight * .66) / K, rx: m.offsetWidth * .7 / K };
+  }
+  function drawOrbit(dt, hover) { // an ellipse round its chest, the near half in front of it
+    if (!orbs.length || !orbC) return;
+    orbT += dt * (ko ? 0 : .5 + level * .07);
+    for (var i = 0; i < orbs.length; i++) {
+      var a = orbT + i * TAU / orbs.length, d = Math.sin(a), sc = .78 + .22 * (d + 1) / 2;
+      var x = orbC.x + Math.cos(a) * orbC.rx, y = orbC.y + d * orbC.rx * .22 - hover + (ko ? 40 : 0);
+      var st = orbs[i].el.style;
+      st.transform = 'translate(' + (x * K).toFixed(1) + 'px,' + (y * K).toFixed(1) + 'px) scale(' + sc.toFixed(3) + ')';
+      st.zIndex = d > 0 ? 3 : 1;
+      if (ko !== orbs[i].ko) { orbs[i].ko = ko; st.opacity = ko ? .3 : ''; }
+    }
+  }
+
+  // no connection: the ping has stopped answering (the last answer missing, and half the window lost or the last
+  // three seconds of the history empty); the Router's ping has no loss figure, only the history
+  function lost(P) {
+    if (!P || P.now != null) return false;
+    var h = P.hist || [], n = h.length;
+    return P.loss >= 50 || (n >= 3 && h[n - 1] == null && h[n - 2] == null && h[n - 3] == null);
   }
   function onPush(items) {
     if (!items) return;
@@ -307,19 +386,29 @@
       src = 'ExitLag'; at = cl.at || 0;
       var a0 = cl.apps && cl.apps[0], nodes = cl.nodes || [], node = nodes[a0 && a0.node != null ? a0.node : 0] || nodes[0];
       P = node && node.ping; game = cl.game || null; since = cl.since;
-      down = !P || (P.now == null && P.loss >= 50);
+      down = !P || lost(P);
     } else if (rt && rt.state === 'on') {
       src = 'Router'; at = rt.at || 0;
       var h = hereGame(rt); P = h.any && h.any.ping;
-      game = h.run && h.run.name && h.run.name !== 'All Games' ? h.run.name : null;
-      down = rt.internet === false || (P && P.now == null && P.loss >= 50);
+      // "All Games" is the Router's rule for a game with no rule of its own: running here, it is a game being played
+      game = h.run && h.run.name ? h.run.name : null;
+      // the agent's clock: since when the games now connected are (it sees every value; a widget on a page away from
+      // the one on screen gets none). It counts every device's games: taken only while they are all this PC's
+      var gs = rt.games || [], mine = true;
+      for (var gi = 0; gi < gs.length; gi++) if (!gs[gi].here) mine = false;
+      if (mine) since = rt.since;
+      // the Router's own "internet" flag says false while the game's ping goes on: it counts only with no ping at all
+      down = P ? lost(P) : rt.internet === false;
       if (!P && rt.internet !== false) src = 'Router'; // routing nothing of this PC: no ping to read
     } else if (cl && cl.state === 'idle') src = 'parado';
-    if (real.form < 0 && game && since != null) real.acc = since; // a widget started mid-game: the client's session
+    readOrbit(cl, rt);
     real.src = src; real.seen = Date.now();
     sessionNow(); // the time played up to this value, under the game of the last one
     if (game) { real.game = game; real.idle = 0; real.games[game] = 1; GAME = game; }
     else if (real.game) { real.game = null; if (real.acc > 0) real.idle = Date.now(); }
+    // never behind the agent's clock: a widget started mid-game, or one that got no values while its page was away
+    // from the one on screen, takes it; so every widget of the panel reaches a form at the same moment
+    if (game && since != null && since > real.acc) real.acc = since;
     noteForm();
     // the network
     if (!src || src === 'parado' || !P) { net.none = true; net.up = true; hpTo = 100; return; }
@@ -514,7 +603,9 @@
     if (!seq && !cine && !ko && riseT <= 0) {
       if (want > level) {
         // just passed: the full screen; passed while this page was not on screen (its frames stop there): quietly
-        if (REAL ? Date.now() - real.reached < 15000 : mins - MARKS[want - 1] < (MINI ? .05 : .25)) cinematic(want);
+        // with real values, a form reached in the last 20 s played: the same for every widget, since all follow the
+        // agent's clock (one coming back to the screen plays a form reached just now, not one reached long ago)
+        if (REAL ? (mins - MARKS[want - 1]) * 60 < 20 : mins - MARKS[want - 1] < (MINI ? .05 : .25)) cinematic(want);
         else { level = want; applyForm(); }
       } else if (want < level) { level = 0; applyForm(); } // the session ended: back to the base, the next one from its start
     }
@@ -626,7 +717,7 @@
     if ((p === 7) !== restShown) { restShown = p === 7; applyForm(); }
     var fl = ko ? 'saturate(.7) brightness(.85)' : hitT > HIT - .08 ? 'brightness(1.9)' : '';
     if (fl !== sprFilter) $('spr').style.filter = sprFilter = fl;
-    drawLife(); drawDmg();
+    drawLife(); drawDmg(); drawOrbit(lastDt, hover);
     if (cine) drawCine();
     if (MINI) { var d = new Date(), now = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); if (now !== clockT) $('clock').textContent = clockT = now; }
     var sh = trauma * trauma * 1.2 * K; // the whole stage moves only on the burst, about a pixel
@@ -649,10 +740,10 @@
   }
   function cineFrame(form, row) { $('cineSpr').style.backgroundPosition = (form * 20) + '% ' + (row * 25) + '%'; }
   function cinematic(to) {
-    // the small widget's box is too small for it: the panel goes to the shop's page, which shows the same form coming
-    // at the same moment (both follow the clock), and comes back to the Home page after it; this one just takes the form
-    if (MINI && PANEL && Date.now() - tapped > 3000 && window.phonebox.goto) {
-      window.phonebox.goto('mascot');
+    // the small widget's box is too small for it: the panel goes to the ExitLag page, whose mascot shows the same form
+    // coming (it reached it in the same data), and comes back to the Home page after it; this one just takes the form
+    if (MINI && !EMBED && PANEL && Date.now() - tapped > 3000 && window.phonebox.goto) {
+      window.phonebox.goto(DATA_PAGE);
       setTimeout(function () { window.phonebox.goto('home'); }, (CINE_END + .6) * 1000);
       level = to; applyForm(); return;
     }
@@ -660,13 +751,26 @@
     cine = { t: 0, from: level, to: to, done: false, stood: false, acc: 0, sparks: [], bolts: [], rings: [], lines: [], lineT: 0, flash: 0, nextBolt: 0 };
     $('cine').style.setProperty('--cc', 'rgb(' + F.col.join(',') + ')');
     $('cineName').textContent = F.name.toUpperCase();
-    $('cineWhy').textContent = to === 1 ? 'Você abriu ' + GAME
-      : (MARKS[to - 1] >= 60 ? '1 hora' : MARKS[to - 1] + ' minutos') + (REAL && Object.keys(real.games).length > 1 ? ' de jogo' : ' de ' + GAME)
+    var anyGame = GAME === 'All Games'; // the Router's rule for a game it has no rule for: its name says nothing
+    $('cineWhy').textContent = to === 1 ? (anyGame ? 'Você abriu um jogo' : 'Você abriu ' + GAME)
+      : (MARKS[to - 1] >= 60 ? '1 hora' : MARKS[to - 1] + ' minutos') + (anyGame || (REAL && Object.keys(real.games).length > 1) ? ' de jogo' : ' de ' + GAME)
         + (REAL ? '' : ' em primeiro plano');
     $('cineNext').textContent = to < MARKS.length ? 'Próxima: ' + FORMS[to + 1].name + ' aos ' + MARKS[to] + ' min' : 'Todas as formas despertas';
     $('cine').style.display = 'block'; sizeCine(); cineFrame(cine.from, 1);
+    sendFull(); // in the ExitLag page, the page grows this frame to the whole page
   }
-  function endCine() { cine = null; $('cine').style.display = 'none'; }
+  // ── in the ExitLag page: the frame grown to the whole page while a form comes or the shop is open ──
+  function sendFull() {
+    var f = !!cine || shopOpen;
+    if (EMBED && f !== sentFull) { sentFull = f; parent.postMessage({ mascot: 'full', on: f }, '*'); }
+  }
+  function setShop(on) {
+    if (!EMBED || shopOpen === on) return;
+    shopOpen = on; shopTouch = Date.now();
+    MINI = !on; // the shop is the whole design, as on a page of its own
+    sendFull(); fit(); progT = null; applyForm();
+  }
+  function endCine() { cine = null; $('cine').style.display = 'none'; sendFull(); }
   function cineBolt(c) {
     var x = MCX + rnd(-FW * .45, FW * .45), tx = MCX + rnd(-40, 40), ty = MCY - rnd(60, 130);
     c.bolts.push({ x1: x, y1: -10, x2: tx, y2: ty, life: 0, max: rnd(.18, .3), rej: 0, pts: null });
@@ -717,7 +821,8 @@
     var c = cine, T = c.t, g = $('cineCv').getContext('2d'), col = FORMS[c.done ? c.to : c.from].col, R = Math.max(FW, FH);
     var fade = T < 4.4 ? 1 : Math.max(0, 1 - (T - 4.4) / (CINE_END - 4.4));
     g.clearRect(0, 0, FW, FH);
-    g.fillStyle = 'rgba(5,6,8,' + (Math.min(1, T / .4) * .94 * fade) + ')'; g.fillRect(0, 0, FW, FH);
+    // dark at once in the page (the frame has just grown, and what is under it is laid out again)
+    g.fillStyle = 'rgba(5,6,8,' + ((EMBED ? 1 : Math.min(1, T / .4)) * .94 * fade) + ')'; g.fillRect(0, 0, FW, FH);
     g.globalCompositeOperation = 'lighter';
     // the light behind it, growing while it gathers, pulsing after
     var glow = c.done ? R * (.62 + .04 * Math.sin(T * 6)) : R * (.2 + T * .3);
@@ -998,10 +1103,19 @@
   // the same two, for the phone, where the controls are hidden
   $('stage').onclick = function () {
     if (seq || cine) return; tapped = Date.now();
-    if (REAL) { if (level > 0 && !ko) { var l = level; level = l - 1; cinematic(l); } return; } // see the form come again
+    if (REAL) { // in the ExitLag page the mascot opens its shop; the small widget takes the panel there
+      if (EMBED) setShop(true);
+      else if (MINI && PANEL && window.phonebox.goto) window.phonebox.goto(DATA_PAGE);
+      else if (level > 0 && !ko) { var l = level; level = l - 1; cinematic(l); } // see the form come again
+      return;
+    }
     if (level >= MARKS.length) setLevel(0); else $('btnNext').onclick();
   };
   $('bal').parentNode.onclick = $('btnPts').onclick;
+  $('shopClose').onclick = function (e) { e.stopPropagation(); setShop(false); };
+  // the shop closes by itself after a minute untouched (the panel may have moved on to another page meanwhile)
+  addEventListener('pointerdown', function () { shopTouch = Date.now(); }, true);
+  setInterval(function () { if (shopOpen && !cine && Date.now() - shopTouch > 60000) setShop(false); }, 5000);
 
   var last = 0, fpsN = 0, fpsT = 0, fpsEl = null;
   function frame(now) {

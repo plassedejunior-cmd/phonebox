@@ -1,0 +1,1032 @@
+<!doctype html>
+<!-- Prototype of the mascot's shop page for the ExitLag panel (proof of concept, not shipped anywhere).
+     The frame (#frame) is laid out like the panel's Custom HTML widgets: a 904×400 design, sizes in rem with
+     1rem = 1/16 of it, scaled to the window; Chromium 83 rules (no flex gap, no inset, no aspect-ratio, no ?? or ?.).
+     Everything under #proto is a control of the prototype only and is not part of the screen.
+     install_page.py puts this same file on the phone as a page of the panel (one Custom HTML widget, the atlas
+     inlined). There window.phonebox exists, #proto is hidden and the frame fills the widget; since the data is
+     still made up, a tap on the stage moves the session on (opens the game, then the next mark, and after the last
+     form closes the game) and a tap on the balance adds 500 points.
+     The same file is also the small widget (install_page.py mini, or #mini at the end of the address here): only
+     the stage, filling the widget, with the clock where the marks' rings are and the time left to the next form.
+     It lays itself out for the box it gets: upright in a tall one, the mascot beside the texts in a wide one.
+     The mascot is drawn from mascot_forms.png, an atlas of 6 forms × 2 poses (standing, power-up) that cut_sheet.py
+     cuts from a green-screen sheet; what it wears is still stand-in vector drawings laid over it. Its power follows the game session: opening a game
+     wakes the first form at once, and the next ones wake at 5, 15, 30 and 60 minutes connected through ExitLag
+     with the game in the foreground, each taking longer than the one before.
+     It also shows the network's health, from a made-up network sampled once a second: a life bar that high jitter,
+     packet loss and a ping above the session's best bring down, and that heals by itself; a ping spike or a lost
+     packet lands a hit (the hit pose and the spike's size rising like damage); under 35 of life it stands hurt and
+     the aura goes out; with no connection it falls to its knees and lies knocked out in its base form, the session's
+     clock stopped, and once the connection is back it gets up and transforms straight into the form the session has
+     reached. With no session (no game, or ExitLag closed) it sits resting. A tap on the form's name
+     and life bar moves the made-up network on: good, unstable, bad, no connection.
+     A new form is shown full screen (the whole widget): the screen goes dark, the energy gathers, a flash, and the
+     new form's name with why it came (the game opened, or how long it has been in the foreground) and the next one.
+     The made-up session follows the wall clock (62 minutes of Fortnite, 8 without a game, over again), so the shop
+     and the small widget agree; the small widget, as a form comes, takes the panel to the shop's page, where the full
+     screen plays, and back to the Home page after it, taking the new form without one of its own. A form the screen missed (its page was not shown when the mark
+     passed) is put on without the animation.
+     On the panel it reads ExitLag itself, from what the agent pushes: the client's value (key exitlag) while ExitLag
+     routes, else the ExitLag Router's (key exitlag-router). The ping, jitter and loss of the game's server make the
+     life; each second of the ping's history is looked at once, a lost one or a spike over the average lands a hit;
+     the connection lost (no ping comes back, or the router says the internet is down) knocks it out. The game is the
+     one ExitLag names: the client's full-screen game in front (kept while you alt-tab), or the Router's game running
+     on this PC. The session's time is the client's routing session, or, on the Router, counted here from when the
+     game showed up. A session outlives a change of game: with no game its clock stops and its form stays, and only
+     IDLE minutes without one end it. With ExitLag closed it rests in the base form. Anywhere else (the browser, or #sim) the made-up
+     network and session stay. (a game left behind another window does not count; closing it ends the session
+     and the mascot goes back to its base). The session here is made up and runs on the real clock.
+     The effects use the particle model of the Feast engine (C:\Feast\engine\fx): the same Emitter fields and the
+     same integration, redone on a 2D canvas, since the engine itself (C++ on SDL3 / Direct3D 12) does not run in the
+     phone's WebView. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loja do mascote: protótipo</title>
+<style>
+  @font-face { font-family: "EL Sans"; src: local("Ubuntu Sans"), url("fonts/UbuntuSans.ttf") format("truetype"); font-weight: 100 800; }
+  :root { --ink: #ebeced; --dim: #878d97; --faint: #555c68; --line: #313741; --card: #191d24; --well: #0b0c0f;
+          --ok: #22eba3; --ok-bg: #122825; --red: #f52929; --lv: #f52929; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: #050608; color: var(--ink); font-family: "EL Sans", "Ubuntu Sans", Roboto, system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  .tn { font-variant-numeric: tabular-nums; }
+  .ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #frame { position: relative; width: 56.5rem; height: 25rem; flex: none; padding: 1.25rem; background: #111317; display: flex; overflow: hidden; }
+
+  /* ── a new form, full screen ── */
+  #cine { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; overflow: hidden; z-index: 5; }
+  #cineCv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #cineSpr { position: absolute; left: 28%; bottom: .25rem; width: 14.4rem; height: 24rem; margin-left: -7.2rem;
+             background: var(--atlas) 0 0 / 600% 500% no-repeat; }
+  #cineTxt { position: absolute; left: 52%; right: 2rem; top: 50%; transform: translateY(-50%); }
+  #cineTxt > * { opacity: 0; }
+  #cineTxt small { display: block; font-size: .875rem; letter-spacing: .35rem; color: var(--ink); }
+  #cineTxt b { display: block; margin-top: .25rem; font-size: 3.5rem; line-height: 4rem; font-weight: 800; letter-spacing: .04rem; color: #fff;
+               text-shadow: 0 0 1.5rem var(--cc), 0 0 .375rem var(--cc); transform-origin: 0 50%; }
+  #cineWhy { margin: .75rem 0 0; font-size: 1.125rem; line-height: 1.5rem; color: var(--ink); }
+  #cineNext { margin: .375rem 0 0; font-size: .875rem; line-height: 1.25rem; color: var(--dim); }
+
+  /* ── the stage: the mascot, its form and the next mark ── */
+  .stage { position: relative; width: 19rem; flex: none; margin-right: 1rem; border-radius: .5rem; background: var(--well); overflow: hidden; }
+  .stage .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .stage.sc-grade .bg { background-image: linear-gradient(#191d24 1px, transparent 1px), linear-gradient(90deg, #191d24 1px, transparent 1px);
+                        background-size: 1.5rem 1.5rem; opacity: .55; }
+  .stage.sc-sunset .bg { background: linear-gradient(180deg, #1a1030 0%, #3a1630 48%, #6b2a22 78%, #11131700 100%); opacity: .8; }
+  .stage.sc-space .bg { background-color: #070a18;
+                        background-image: radial-gradient(#ebeced 1px, transparent 1.5px), radial-gradient(#92e2f2 1px, transparent 1.5px);
+                        background-size: 3.1rem 2.7rem, 4.3rem 3.9rem; background-position: 0 0, 1.2rem 1.6rem; opacity: .7; }
+  .shaker { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  /* one cell of the atlas (240×400, build_atlas.py) at .68 of its size; the feet are 6 px above the cell's bottom, on the floor */
+  #mascot { position: absolute; left: 50%; bottom: 4.37rem; width: 10.2rem; height: 17rem; margin-left: -5.1rem; transform-origin: 50% 100%; }
+  #mascot > * { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #mascot svg { overflow: visible; }
+  :root { --atlas: url(mascot_forms.png); } /* one reference: the installer writes the atlas in here once */
+  #spr { background: var(--atlas) 0 0 / 600% 500% no-repeat; }
+  .form { position: absolute; left: .875rem; top: .75rem; }
+  .form small { display: block; font-size: .6875rem; line-height: .875rem; letter-spacing: .08rem; color: var(--dim); }
+  .form b { display: block; font-size: 1.125rem; line-height: 1.375rem; font-weight: 700; color: var(--lv); }
+  .hpbar { width: 6.5rem; height: .3125rem; margin-top: .375rem; border-radius: .25rem; background: var(--card); overflow: hidden; }
+  .hpbar i { display: block; height: 100%; width: 100%; border-radius: .25rem; background: var(--ok); }
+  #netTxt { margin-top: .25rem; font-size: .625rem; line-height: .875rem; letter-spacing: 0; color: var(--dim); white-space: nowrap; }
+  .dmg { position: absolute; font-size: 1.0625rem; font-weight: 800; color: #ff6a5c; white-space: nowrap; pointer-events: none;
+         text-shadow: 0 0 .5rem rgba(245, 41, 41, .8), 0 .0625rem 0 #000; }
+  .pips { position: absolute; right: .75rem; top: .8rem; display: flex; }
+  .pip { width: 1.625rem; height: 1.625rem; margin-left: .25rem; position: relative; }
+  .pip svg { width: 100%; height: 100%; display: block; transform: rotate(-90deg); }
+  .pip span { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+              font-size: .5rem; font-weight: 700; letter-spacing: .02rem; color: var(--faint); }
+  .pip.on span { color: #0b0c0f; }
+  .pip.now span { color: var(--ink); }
+  .next { position: absolute; left: .875rem; right: .875rem; bottom: .75rem; }
+  .next .l { display: flex; justify-content: space-between; font-size: .6875rem; line-height: 1rem; color: var(--dim); }
+  .next .l b { color: var(--ink); font-weight: 500; }
+  .next .bar { height: .25rem; border-radius: .25rem; background: var(--card); margin-top: .25rem; overflow: hidden; }
+  .next .bar i { display: block; height: 100%; width: 0; border-radius: .25rem; background: var(--lv); }
+  #toast { position: absolute; left: 0; right: 0; bottom: 2.4rem; text-align: center; pointer-events: none; opacity: 0; } /* at the feet, not over the face */
+  #toast small { display: block; font-size: .6875rem; letter-spacing: .2rem; color: var(--ink); }
+  #toast b { display: block; font-size: 1.625rem; line-height: 2rem; font-weight: 800; letter-spacing: .04rem; color: #fff; text-shadow: 0 0 1rem var(--lv), 0 0 .25rem var(--lv); }
+
+  /* ── the shop ── */
+  .shop { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .top { height: 2.25rem; flex: none; display: flex; align-items: center; }
+  .top h1 { margin: 0 1rem 0 0; font-size: 1.25rem; line-height: 1.5rem; font-weight: 700; }
+  .tabs { display: flex; }
+  .tab { height: 1.75rem; padding: 0 .625rem; margin-right: .25rem; border-radius: .25rem; font-size: .75rem; line-height: 1.75rem; font-weight: 500;
+         letter-spacing: .02rem; color: var(--dim); cursor: pointer; user-select: none; }
+  .tab.on { background: var(--card); color: var(--ink); }
+  .bal { margin-left: auto; height: 1.75rem; padding: 0 .625rem; border-radius: .25rem; background: var(--well); display: flex; align-items: center;
+         font-size: .875rem; font-weight: 700; }
+  .gem { display: inline-block; width: .5rem; height: .5rem; background: var(--red); transform: rotate(45deg); margin-right: .5rem; flex: none; }
+  .grid { flex: 1; min-height: 0; margin-top: .75rem; display: flex; flex-wrap: wrap; align-content: flex-start; }
+  .item { width: 16.5rem; height: 6.5rem; margin: 0 .5rem .5rem 0; padding: .625rem; border-radius: .5rem; background: var(--card); border: 1px solid transparent;
+          display: flex; align-items: center; cursor: pointer; user-select: none; }
+  .item:nth-child(2n) { margin-right: 0; }
+  .item.eq { border-color: var(--ok); }
+  .item:active { background: #20242d; }
+  .item .ico { width: 5.25rem; height: 5.25rem; flex: none; border-radius: .375rem; background: var(--well); margin-right: .75rem; display: flex; align-items: center; justify-content: center; }
+  .item .ico svg { width: 4.25rem; height: 4.25rem; display: block; }
+  .item .txt { min-width: 0; flex: 1; }
+  .item .nm { font-size: .9375rem; line-height: 1.25rem; font-weight: 500; }
+  .item .ds { font-size: .6875rem; line-height: .9375rem; color: var(--dim); margin-top: .125rem; }
+  .item .st { margin-top: .5rem; font-size: .75rem; line-height: 1rem; font-weight: 700; display: flex; align-items: center; }
+  .item .st.own { color: var(--dim); font-weight: 500; }
+  .item .st.on { color: var(--ok); }
+  .item .st.no { color: var(--faint); }
+  .item .st.no .gem { background: var(--faint); }
+  .rule { flex: none; font-size: .6875rem; line-height: 1rem; color: var(--faint); }
+
+  /* ── the small widget: the stage alone, the clock in place of the rings ── */
+  #clock { display: none; position: absolute; right: .875rem; top: .55rem; font-size: 1.75rem; line-height: 2rem; font-weight: 700; letter-spacing: .02rem; }
+  html.mini body { background: #0b0c0f; }
+  html.mini #frame { width: 100%; height: 100%; padding: 0; background: none; }
+  html.mini .stage { width: 100%; margin: 0; border-radius: 0; }
+  html.mini .shop, html.mini .pips, html.mini #proto { display: none; }
+  html.mini #clock { display: block; }
+  html.mini .next .l span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-right: .5rem; }
+  html.mini .next .l b { white-space: nowrap; }
+  /* wide box (28×18rem design): the mascot on the left, clock, form and time left in a column on the right */
+  html.mini.wide #mascot { left: 30%; bottom: 1.62rem; }
+  html.mini.wide #clock { right: auto; left: 57%; top: 1.1rem; font-size: 3.25rem; line-height: 3.5rem; }
+  html.mini.wide .form { left: 57%; top: 5.2rem; }
+  html.mini.wide .next { left: 57%; right: 1rem; bottom: 1.1rem; }
+  html.mini.wide .next .l { display: block; } /* the column is narrow: the game on one line, the time left under it, larger */
+  html.mini.wide .next .l span { display: block; margin: 0; }
+  html.mini.wide .next .l b { display: block; font-size: 1.125rem; line-height: 1.5rem; }
+  html.mini.wide #toast { right: auto; width: 60%; bottom: .5rem; }
+  html.mini #cineSpr { width: 10.2rem; height: 17rem; margin-left: -5.1rem; bottom: 0; }
+  html.mini #cineTxt { right: .75rem; }
+  html.mini #cineTxt small { font-size: .6875rem; letter-spacing: .2rem; }
+  html.mini #cineTxt b { font-size: 2rem; line-height: 2.375rem; }
+  html.mini #cineWhy { margin-top: .5rem; font-size: .875rem; line-height: 1.125rem; }
+  html.mini #cineNext { font-size: .6875rem; line-height: 1rem; }
+  html.mini:not(.wide) #cineSpr { left: 50%; width: 8.4rem; height: 14rem; margin-left: -4.2rem; top: .75rem; bottom: auto; }
+  html.mini:not(.wide) #cineTxt { left: .75rem; right: .75rem; top: auto; bottom: .75rem; transform: none; text-align: center; }
+  html.mini:not(.wide) #cineTxt b { transform-origin: 50% 50%; }
+
+  /* ── prototype controls: not part of the screen ── */
+  html.panel body { background: #111317; justify-content: center; }
+  html.panel #proto { display: none; }
+  #fps { position: absolute; right: .5rem; bottom: 2.6rem; font-size: .625rem; color: var(--dim); }
+  #proto { margin-top: 14px; font: 13px/1.4 system-ui, sans-serif; color: #878d97; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; }
+  #proto span { margin: 0 8px; }
+  #proto button { font: inherit; color: #ebeced; background: #191d24; border: 1px solid #313741; border-radius: 4px; padding: 5px 10px; margin: 2px; cursor: pointer; }
+  #proto button.on { border-color: #f52929; }
+</style>
+</head>
+<body>
+
+<div id="frame">
+  <div class="stage sc-grade" id="stage">
+    <div class="bg"></div>
+    <div class="shaker" id="shaker">
+      <canvas id="back"></canvas>
+      <div id="mascot">
+        <!-- what it wears was drawn for a 200×220 stand-in; each slot is moved and scaled onto this character's cell -->
+        <svg id="wearBack" viewBox="-15 -39 240 400" xmlns="http://www.w3.org/2000/svg"><g transform="translate(0 58) scale(1.05 1.4)"><use id="slot-back" href="#none"/></g></svg>
+        <div id="spr"></div>
+        <svg id="wear" viewBox="-15 -39 240 400" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- what the mascot can wear, drawn in its own coordinates; the shop's cards show the same drawings -->
+            <g id="w-cap"><path d="M56 96 Q100 46 144 96 Z" fill="#f52929"/><path d="M130 88 Q164 84 172 100 L134 100 Z" fill="#b81818"/><circle cx="100" cy="64" r="5" fill="#ffedeb"/></g>
+            <g id="w-headset"><path d="M48 124 Q46 54 100 54 Q154 54 152 124" fill="none" stroke="#313741" stroke-width="8" stroke-linecap="round"/>
+              <rect x="36" y="106" width="18" height="34" rx="7" fill="#f52929"/><rect x="146" y="106" width="18" height="34" rx="7" fill="#f52929"/>
+              <path d="M40 136 Q44 160 70 160" fill="none" stroke="#313741" stroke-width="4" stroke-linecap="round"/><circle cx="72" cy="160" r="5" fill="#313741"/></g>
+            <g id="w-crown"><path d="M66 82 L70 48 L86 66 L100 40 L114 66 L130 48 L134 82 Z" fill="#ffd84a" stroke="#b8860b" stroke-width="3" stroke-linejoin="round"/>
+              <circle cx="100" cy="68" r="5" fill="#f52929"/><circle cx="80" cy="72" r="3.5" fill="#92e2f2"/><circle cx="120" cy="72" r="3.5" fill="#92e2f2"/></g>
+            <g id="w-bandana"><path d="M50 102 Q100 80 150 102 L150 114 Q100 92 50 114 Z" fill="#f52929"/><path d="M148 104 L176 94 L170 110 L182 122 L150 114 Z" fill="#b81818"/></g>
+            <g id="w-glasses"><circle cx="80" cy="120" r="16" fill="#92e2f230" stroke="#111317" stroke-width="5"/><circle cx="120" cy="120" r="16" fill="#92e2f230" stroke="#111317" stroke-width="5"/>
+              <path d="M96 118 L104 118" stroke="#111317" stroke-width="5"/></g>
+            <g id="w-visor"><rect x="56" y="106" width="88" height="26" rx="10" fill="#92e2f2"/><rect x="62" y="110" width="40" height="5" rx="2.5" fill="#ffffff" opacity=".7"/></g>
+            <g id="w-cape"><path d="M60 110 Q100 92 140 110 L162 204 Q100 184 38 204 Z" fill="#f52929"/><path d="M60 110 Q100 92 140 110 L146 134 Q100 116 54 134 Z" fill="#b81818"/></g>
+            <g id="w-scarf"><path d="M52 138 Q100 158 148 138 L148 152 Q100 172 52 152 Z" fill="#ba91f2"/><path d="M120 156 L138 150 L142 186 L126 190 Z" fill="#8f63cf"/></g>
+          </defs>
+          <g transform="translate(10 72) scale(.95)"><use id="slot-body" href="#none"/></g>
+          <g transform="translate(-30 -2) scale(1.35)"><use id="slot-face" href="#none"/></g>
+          <g transform="translate(-55 -36) scale(1.6)"><use id="slot-head" href="#none"/></g>
+        </svg>
+      </div>
+      <canvas id="front"></canvas>
+    </div>
+    <div class="form" id="formBox"><small id="formN">FORMA 0</small><b id="formName">Base</b>
+      <div class="hpbar"><i id="hpFill"></i></div><small class="tn" id="netTxt"></small></div>
+    <div class="pips" id="pips"></div>
+    <div class="tn" id="clock"></div>
+    <div id="toast"><small>NOVA FORMA</small><b id="toastName"></b></div>
+    <div class="next"><div class="l"><span id="nextL">Próxima forma</span><b class="tn" id="nextR"></b></div><div class="bar"><i id="nextBar"></i></div></div>
+  </div>
+
+  <div class="shop">
+    <div class="top"><h1>Loja</h1><div class="tabs" id="tabs"></div><div class="bal tn"><i class="gem"></i><span id="bal">0</span></div></div>
+    <div class="grid" id="grid"></div>
+    <div class="rule">A primeira forma ao abrir um jogo e as outras aos 5, 15, 30 e 60 min jogando. Trocar de jogo não zera: sem jogo a contagem pausa, e só zera depois de 8 min.</div>
+  </div>
+  <div id="cine"><canvas id="cineCv"></canvas><div id="cineSpr"></div>
+    <div id="cineTxt"><small>NOVA FORMA</small><b id="cineName"></b><p id="cineWhy"></p><p id="cineNext"></p></div></div>
+</div>
+
+<div id="proto">
+  <span>Controles do protótipo (não fazem parte da tela):</span>
+  <span id="lvBtns">forma</span>
+  <button id="btnNext">Abrir o jogo / próximo marco</button>
+  <button id="btnClose">Fechar o jogo</button>
+  <span id="netBtns">rede</span>
+  <button id="btnSpike">Pico de ping</button>
+  <button id="btnPts">+500 pontos</button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2;
+  function $(id) { return document.getElementById(id); }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function su() { return Math.random() * 2 - 1; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  // ── scale: 1rem = 16 px on the 904×400 design ──
+  var PANEL = !!window.phonebox, SHOW_FPS = false, K = 1; // PANEL: inside the panel's Custom HTML widget
+  var MINI_BUILD = false, MINI = MINI_BUILD || /mini/.test(location.hash); // the small widget
+  var MX = .5, FLOOR_UP = 74; // where the mascot stands: across the stage, and its feet above the stage's bottom
+  function fit() {
+    var w = window.innerWidth, h = PANEL || MINI ? window.innerHeight : window.innerHeight - $('proto').offsetHeight - 24;
+    var wide = MINI && w / h > 1.25;
+    document.documentElement.className = (PANEL ? 'panel' : '') + (MINI ? ' mini' : '') + (wide ? ' wide' : '');
+    if (!MINI) K = Math.max(.3, Math.min(w / 904, h / 400));
+    else if (wide) { K = Math.max(.2, Math.min(w / 448, h / 288)); MX = .3; FLOOR_UP = 30; }
+    else { K = Math.max(.2, Math.min(w / 232, h / 360)); MX = .5; FLOOR_UP = 74; } // upright: a 14.5×22.5rem design
+    document.documentElement.style.fontSize = (16 * K) + 'px';
+    sizeCanvas(back); sizeCanvas(front); if (cine) sizeCine();
+  }
+
+  // ── the forms: one per game that reached the mark ──
+  var FORMS = [
+    { name: 'Base',       col: [245, 41, 41],   aura: 0,    rate: 0,   arc: null,        strike: null },
+    { name: 'Faísca',     col: [245, 41, 41],   aura: 0,    rate: 5,   arc: [0.8, 1.7],  strike: null },
+    { name: 'Aura',       col: [255, 92, 70],   aura: 0.75, rate: 45,  arc: null,        strike: null },
+    { name: 'Tempestade', col: [146, 226, 242], aura: 0.92, rate: 80,  arc: [0.4, 1.0],  strike: null },
+    { name: 'Trovão',     col: [186, 145, 242], aura: 1.08, rate: 120, arc: [0.2, 0.55], strike: [2.6, 5.0] },
+    { name: 'Lendário',   col: [255, 216, 74],  aura: 1.28, rate: 170, arc: [0.1, 0.3],  strike: [1.2, 2.8] }
+  ];
+  // the session: minutes with the game in the foreground at which forms 1 to 5 wake (the first as the game opens)
+  var MARKS = [0, 5, 15, 30, 60];
+  // made up: a Fortnite session that follows the wall clock, so that the shop and the small widget agree: OPEN
+  // minutes with the game in the foreground, the IDLE minutes without a game that end it, a few with none, over again. The prototype's controls move
+  // this widget's copy of it (clockOff), and a lost connection holds it
+  var GAME = 'Fortnite', CYCLE = 75, OPEN = 62, clockOff = 0, playing = true, mins = 0;
+  // minutes without a game before the session ends (someone changing games keeps it); pauseLeft: the minutes left of
+  // such a pause now, 0 while a game is open or no session is going
+  var IDLE = 8, pauseLeft = 0;
+  // ── ExitLag's own data, on the panel ──
+  var REAL = (PANEL || /real/.test(location.hash)) && !/sim/.test(location.hash); // #real: in the browser, fed by __push
+  // the session on the real data: acc, the seconds played, counted here from the panel's values (and set from the
+  // client's routing session when a widget starts mid-game); idle, since when no game has been open
+  var real = { src: null, game: null, acc: 0, wall: 0, idle: 0, games: {}, at: 0, hits: [], hitGap: 0, seen: 0, form: -1, reached: 0 };
+  // when the session last reached a new form: the full screen plays for one reached a moment ago, also on a page that
+  // was not on screen (its frames stop, the panel's messages do not); the first value only says where the session is
+  function noteForm() {
+    sessionNow(); var f = formAt(mins);
+    if (f > real.form && real.form >= 0) real.reached = Date.now();
+    real.form = f;
+  }
+  function hereGame(rt) { // the Router's game of this PC: one running here, else what it carries for it
+    var gs = rt.games || [], run = null, any = null;
+    for (var i = 0; i < gs.length; i++) if (gs[i] && gs[i].here) { if (!any) any = gs[i]; if (!gs[i].background && !run) run = gs[i]; }
+    return { run: run, any: run || any };
+  }
+  function onPush(items) {
+    if (!items) return;
+    var cl = items.exitlag && items.exitlag.data, rt = items['exitlag-router'] && items['exitlag-router'].data;
+    var src = null, P = null, game = null, since = null, down = false, at = 0;
+    if (cl && cl.state === 'on') {
+      src = 'ExitLag'; at = cl.at || 0;
+      var a0 = cl.apps && cl.apps[0], nodes = cl.nodes || [], node = nodes[a0 && a0.node != null ? a0.node : 0] || nodes[0];
+      P = node && node.ping; game = cl.game || null; since = cl.since;
+      down = !P || (P.now == null && P.loss >= 50);
+    } else if (rt && rt.state === 'on') {
+      src = 'Router'; at = rt.at || 0;
+      var h = hereGame(rt); P = h.any && h.any.ping;
+      game = h.run && h.run.name && h.run.name !== 'All Games' ? h.run.name : null;
+      down = rt.internet === false || (P && P.now == null && P.loss >= 50);
+      if (!P && rt.internet !== false) src = 'Router'; // routing nothing of this PC: no ping to read
+    } else if (cl && cl.state === 'idle') src = 'parado';
+    if (real.form < 0 && game && since != null) real.acc = since; // a widget started mid-game: the client's session
+    real.src = src; real.seen = Date.now();
+    sessionNow(); // the time played up to this value, under the game of the last one
+    if (game) { real.game = game; real.idle = 0; real.games[game] = 1; GAME = game; }
+    else if (real.game) { real.game = null; if (real.acc > 0) real.idle = Date.now(); }
+    noteForm();
+    // the network
+    if (!src || src === 'parado' || !P) { net.none = true; net.up = true; hpTo = 100; return; }
+    net.none = false; net.up = !down;
+    if (down || at === real.at) return;
+    var n = real.at ? Math.max(1, Math.min(6, Math.round((at - real.at) / 1000))) : 0; real.at = at;
+    net.ping = P.now != null ? P.now : net.ping; net.avg = P.avg != null ? P.avg : net.avg; net.jitter = P.jitter || 0; net.loss = P.loss || 0;
+    if (P.min != null) net.best = Math.min(net.best, P.min);
+    hpTo = clamp(100 - clamp((net.jitter - 5) * 3, 0, 60) - clamp(net.loss * 15, 0, 60) - clamp((net.avg - net.best - 20) * .5, 0, 30), 0, 100);
+    // the seconds of history that came since the last value: each lost one or spike is a hit
+    var hist = P.hist || [], fresh = hist.slice(Math.max(0, hist.length - n));
+    for (var i = 0; i < fresh.length; i++) {
+      var v = fresh[i];
+      if (v == null) real.hits.push('perda');
+      else if (v > net.avg + Math.max(30, net.avg * .5)) real.hits.push('+' + Math.round(v - net.avg) + ' ms');
+    }
+  }
+
+  function cycleMin() { var m = ((Date.now() + clockOff) / 60000) % CYCLE; return m < 0 ? m + CYCLE : m; }
+  function sessionNow() {
+    if (REAL) {
+      var now = Date.now();
+      // played time: with a game open and connected (knocked out, it stops as on the made-up network); a quiet agent stops it
+      if (real.game && real.wall && net.up) real.acc += Math.min(30, (now - real.wall) / 1000);
+      real.wall = now;
+      if (real.idle && now - real.idle >= IDLE * 60000) { real.acc = 0; real.idle = 0; real.games = {}; } // the session is over
+      playing = real.acc > 0 || !!real.game; mins = real.acc / 60;
+      pauseLeft = real.idle ? IDLE - (now - real.idle) / 60000 : 0;
+      return;
+    }
+    // made up: OPEN minutes played, then IDLE without a game (the session's form kept), then no session until the cycle ends
+    var m = cycleMin(); playing = m < OPEN + IDLE; mins = playing ? Math.min(m, OPEN) : 0; pauseLeft = playing && m >= OPEN ? OPEN + IDLE - m : 0;
+  }
+  function jumpTo(m) { clockOff += (m - cycleMin()) * 60000; sessionNow(); }
+  var level = 0;
+  function formAt(m) { if (!playing) return 0; var n = 0; for (var i = 0; i < MARKS.length; i++) if (m >= MARKS[i]) n = i + 1; return n; }
+  function rgb(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+
+  // ── particles: the Feast engine's fx model (engine/fx/fx.h), on a 2D canvas ──
+  // An emitter has the engine's fields; `glow` picks the engine's radial glow sprite instead of the solid square, and
+  // `front` the canvas drawn over the mascot.
+  var P = [], MAX = 700;
+  function emitter(o) {
+    var e = { life_min: .3, life_max: .6, speed_min: 20, speed_max: 80, angle: 0, spread: TAU, area: [0, 0], gravity: [0, 0], drag: 0,
+              size0: 2, size1: 0, color0: [255, 255, 255, 1], color1: [0, 0, 0, 0], additive: 1, stretch: 0, glow: false, front: false };
+    for (var k in o) e[k] = o[k];
+    return e;
+  }
+  function burst(e, x, y, n) {
+    for (var i = 0; i < n && P.length < MAX; i++) {
+      var a = e.angle + su() * e.spread * .5, sp = rnd(e.speed_min, e.speed_max);
+      P.push({ x: x + su() * e.area[0], y: y + su() * e.area[1], vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, gx: e.gravity[0], gy: e.gravity[1],
+               drag: e.drag, life: 0, inv: 1 / rnd(e.life_min, e.life_max), s0: e.size0, s1: e.size1, c0: e.color0, c1: e.color1,
+               add: e.additive, stretch: e.stretch, glow: e.glow, front: e.front });
+    }
+  }
+  function tickFx(dt) {
+    for (var i = 0; i < P.length;) {
+      var p = P[i];
+      p.life += dt * p.inv;
+      if (p.life >= 1) { P[i] = P[P.length - 1]; P.pop(); continue; }
+      var k = 1 / (1 + p.drag * dt);
+      p.vx = (p.vx + p.gx * dt) * k; p.vy = (p.vy + p.gy * dt) * k;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      i++;
+    }
+  }
+  var glowCache = {};
+  function glowSprite(c) { // the engine's 64×64 radial falloff, tinted once per colour
+    var key = c[0] + ',' + c[1] + ',' + c[2];
+    if (glowCache[key]) return glowCache[key];
+    var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    var g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(' + key + ',1)'); gr.addColorStop(.35, 'rgba(' + key + ',.45)'); gr.addColorStop(1, 'rgba(' + key + ',0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (glowCache[key] = cv);
+  }
+  function drawFx(ctx, front) {
+    for (var i = 0; i < P.length; i++) {
+      var p = P[i];
+      if (p.front !== front) continue;
+      var t = p.life, size = lerp(p.s0, p.s1, t), a = lerp(p.c0[3], p.c1[3], t);
+      if (size < .3 || a <= .01) continue;
+      ctx.globalCompositeOperation = p.add > .5 ? 'lighter' : 'source-over';
+      if (p.glow) {
+        ctx.globalAlpha = a;
+        ctx.drawImage(glowSprite(t < .5 ? p.c0 : p.c1), p.x - size, p.y - size, size * 2, size * 2);
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      ctx.fillStyle = 'rgba(' + Math.round(lerp(p.c0[0], p.c1[0], t)) + ',' + Math.round(lerp(p.c0[1], p.c1[1], t)) + ',' + Math.round(lerp(p.c0[2], p.c1[2], t)) + ',' + a + ')';
+      if (p.stretch > 0) { // a streak along the velocity, as the engine's sparks
+        var sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy), len = size + sp * p.stretch;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.vy, p.vx)); ctx.fillRect(-len / 2, -size / 2, len, size); ctx.restore();
+      } else ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ── lightning: a line bent by midpoint displacement, redrawn a few times while it lives ──
+  var bolts = [];
+  function boltPts(x1, y1, x2, y2, disp, depth) {
+    var pts = [[x1, y1], [x2, y2]];
+    for (var d = 0; d < depth; d++) {
+      var n = [];
+      for (var i = 0; i < pts.length - 1; i++) {
+        var a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy) || 1, off = su() * disp;
+        n.push(a, [(a[0] + b[0]) / 2 - dy / len * off, (a[1] + b[1]) / 2 + dx / len * off]);
+      }
+      n.push(pts[pts.length - 1]); pts = n; disp *= .55;
+    }
+    return pts;
+  }
+  function addBolt(x1, y1, x2, y2, disp, depth, max, w, col) {
+    bolts.push({ x1: x1, y1: y1, x2: x2, y2: y2, disp: disp, depth: depth, life: 0, max: max, w: w, col: col, pts: boltPts(x1, y1, x2, y2, disp, depth), rej: .04 });
+  }
+  function tickBolts(dt) {
+    for (var i = 0; i < bolts.length;) {
+      var b = bolts[i]; b.life += dt; b.rej -= dt;
+      if (b.life >= b.max) { bolts[i] = bolts[bolts.length - 1]; bolts.pop(); continue; }
+      if (b.rej <= 0) { b.pts = boltPts(b.x1, b.y1, b.x2, b.y2, b.disp, b.depth); b.rej = .04; }
+      i++;
+    }
+  }
+  function drawBolts(ctx) {
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (var i = 0; i < bolts.length; i++) {
+      var b = bolts[i], a = 1 - b.life / b.max, pass = [[b.w * 5, .16], [b.w * 2.2, .45]];
+      for (var k = 0; k < 3; k++) {
+        ctx.beginPath(); ctx.moveTo(b.pts[0][0], b.pts[0][1]);
+        for (var j = 1; j < b.pts.length; j++) ctx.lineTo(b.pts[j][0], b.pts[j][1]);
+        if (k < 2) { ctx.lineWidth = pass[k][0]; ctx.strokeStyle = rgb(b.col, pass[k][1] * a); }
+        else { ctx.lineWidth = b.w * .8; ctx.strokeStyle = 'rgba(255,255,255,' + a + ')'; }
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ── the stage ──
+  var back = $('back'), front = $('front'), SW = 304, SH = 290, CX = 152, CY = 150, FLOOR = 228;
+  function sizeCanvas(cv) {
+    var r = $('stage').getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    SW = r.width / K; SH = r.height / K; CX = SW * MX; FLOOR = SH - FLOOR_UP; CY = FLOOR - 104; // the mascot's feet and middle
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    cv.getContext('2d').setTransform(K * dpr, 0, 0, K * dpr, 0, 0); // draw in design pixels
+  }
+  var time = 0, flash = 0, trauma = 0, rings = [], power = 0, charge = 0;
+  var nextArc = 1, nextStrike = 3, emitAcc = 0, dustAcc = 0, seq = null;
+
+  // the aura: a flame outline around the mascot, taller on top, its edge moved by a few sines
+  function flame(ctx, rx, ry, t, col, a, seed) {
+    var N = 30, cy = FLOOR - ry * .9, pts = [];
+    for (var i = 0; i < N; i++) {
+      var ang = i / N * TAU, s = Math.sin(ang), up = Math.max(0, -s);
+      var r = 1 + up * up * .6 + (.35 + up) * (.09 * Math.sin(ang * 5 + t * 7 + seed) + .06 * Math.sin(ang * 9 - t * 11 + seed * 2.3) + .04 * Math.sin(ang * 14 + t * 17));
+      pts.push([CX + Math.cos(ang) * rx * r, cy + s * ry * r]);
+    }
+    ctx.beginPath();
+    for (var j = 0; j <= N; j++) {
+      var p0 = pts[j % N], p1 = pts[(j + 1) % N], mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+      if (j === 0) ctx.moveTo(mx, my); else ctx.quadraticCurveTo(p0[0], p0[1], mx, my);
+    }
+    ctx.closePath();
+    var g = ctx.createRadialGradient(CX, cy, rx * .2, CX, cy - ry * .2, ry * 1.5);
+    g.addColorStop(0, rgb(col, .05 * a)); g.addColorStop(.5, rgb(col, .2 * a)); g.addColorStop(1, rgb(col, .62 * a));
+    ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = 9; ctx.strokeStyle = rgb(col, .2 * a); ctx.stroke();
+    ctx.lineWidth = 4; ctx.strokeStyle = rgb(col, .4 * a); ctx.stroke();
+    ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(255,255,255,' + (.75 * a) + ')'; ctx.stroke();
+  }
+
+  function strike() {
+    var F = FORMS[level], x = CX + rnd(-110, 110), tx = CX + rnd(-50, 50), ty = CY - rnd(70, 110);
+    addBolt(x, -8, tx, ty, 26, 5, rnd(.16, .26), 1.8, F.col);
+    addBolt(lerp(x, tx, .5) + rnd(-8, 8), ty * .5, lerp(x, tx, .5) + rnd(-60, 60), ty * .5 + rnd(40, 80), 14, 4, .14, 1.1, F.col);
+    flash = Math.min(1, flash + .3); trauma = Math.min(1, trauma + .15);
+    burst(emitter({ front: true, stretch: .03, speed_min: 80, speed_max: 260, drag: 3, life_min: .2, life_max: .45, size0: 3, size1: 0,
+                    color0: [255, 255, 255, 1], color1: [F.col[0], F.col[1], F.col[2], 0] }), tx, ty, 16);
+  }
+  function arc() {
+    var F = FORMS[level], small = level < 3, a0 = rnd(0, TAU), a1 = a0 + rnd(.5, 1.5) * (Math.random() < .5 ? -1 : 1), rx = small ? 66 : 86, ry = small ? 82 : 108;
+    addBolt(CX + Math.cos(a0) * rx, CY + Math.sin(a0) * ry, CX + Math.cos(a1) * rx, CY + Math.sin(a1) * ry, small ? 7 : 13, 4, rnd(.1, .18), small ? .8 : 1.2, F.col);
+  }
+
+  function tick(dt) {
+    time += dt;
+    tickNet(dt);
+    if (!net.up && !REAL) clockOff -= dt * 1000; // the session's clock stops without connection
+    if (!REAL || !real.seen) sessionNow(); else noteForm();
+    var want = formAt(mins);
+    if (!seq && !cine && !ko && riseT <= 0) {
+      if (want > level) {
+        // just passed: the full screen; passed while this page was not on screen (its frames stop there): quietly
+        if (REAL ? Date.now() - real.reached < 15000 : mins - MARKS[want - 1] < (MINI ? .05 : .25)) cinematic(want);
+        else { level = want; applyForm(); }
+      } else if (want < level) { level = 0; applyForm(); } // the session ended: back to the base, the next one from its start
+    }
+    var shown = (playing ? Math.ceil(minsLeft()) : -1) + '|' + GAME + '|' + real.src + '|' + Math.ceil(pauseLeft);
+    if (shown !== progT) { progT = shown; renderPips(); }
+    if (cine) tickCine(dt);
+    var F = FORMS[level], vigor = health(); // the aura follows the life: full, flickering, out
+    power = lerp(power, F.aura * vigor * (seq && seq.t < seq.pop ? .25 : 1), Math.min(1, dt * 4));
+    // rising streaks of the aura
+    emitAcc += F.rate * vigor * dt * (seq && seq.t < seq.pop ? .3 : 1);
+    while (emitAcc >= 1) {
+      emitAcc -= 1;
+      burst(emitter({ angle: -Math.PI / 2, spread: .5, speed_min: 50, speed_max: 150, area: [52 + level * 6, 66], gravity: [0, -150], drag: 1.1,
+                      life_min: .35, life_max: .8, size0: level > 1 ? 4 : 2.5, size1: 0, stretch: level > 1 ? .09 : .02,
+                      color0: [F.col[0], F.col[1], F.col[2], .9], color1: [F.col[0], F.col[1], F.col[2], 0], front: Math.random() < .3 }), CX, CY + 16, 1);
+    }
+    if (level >= 4 && vigor > .5) { // dust lifted from the floor
+      dustAcc += (level - 3) * 9 * dt;
+      while (dustAcc >= 1) {
+        dustAcc -= 1;
+        burst(emitter({ angle: -Math.PI / 2, spread: .3, speed_min: 14, speed_max: 46, area: [100, 3], gravity: [0, -8], life_min: .9, life_max: 1.8,
+                        size0: 3, size1: 1, additive: 0, color0: [200, 204, 209, .7], color1: [200, 204, 209, 0] }), CX, FLOOR + 4, 1);
+      }
+    }
+    if (F.arc && !seq && hp >= 35) { nextArc -= dt; if (nextArc <= 0) { arc(); if (level >= 5 && Math.random() < .5) arc(); nextArc = rnd(F.arc[0], F.arc[1]); } }
+    if (F.strike && !seq && hp >= 70) { nextStrike -= dt; if (nextStrike <= 0) { strike(); nextStrike = rnd(F.strike[0], F.strike[1]); } }
+    if (seq) tickSeq(dt);
+    tickFx(dt); tickBolts(dt);
+    flash = Math.max(0, flash - dt * 2.2); trauma = Math.max(0, trauma - dt * 1.6);
+    for (var i = 0; i < rings.length;) { rings[i].t += dt; if (rings[i].t >= rings[i].max) { rings.splice(i, 1); continue; } i++; }
+  }
+
+  // the transformation: gather, burst, settle in the new form
+  function transform(to) {
+    if (seq) return;
+    seq = { t: 0, pop: 1.0, end: 2.4, to: to, done: false, acc: 0 };
+  }
+  function tickSeq(dt) {
+    var s = seq, col = FORMS[s.to].col;
+    s.t += dt;
+    if (s.t < s.pop) { // energy drawn in from around, the mascot trembling harder
+      charge = s.t / s.pop; trauma = Math.max(trauma, charge * .15);
+      s.acc += (60 + charge * 220) * dt;
+      while (s.acc >= 1) {
+        s.acc -= 1;
+        var a = rnd(0, TAU), r = rnd(120, 170);
+        burst(emitter({ angle: a + Math.PI, spread: .1, speed_min: 220, speed_max: 340, drag: .2, life_min: .32, life_max: .45, size0: 2.5, size1: 1, stretch: .05,
+                        color0: [col[0], col[1], col[2], 0], color1: [255, 255, 255, 1], front: true }), CX + Math.cos(a) * r, CY + Math.sin(a) * r, 1);
+      }
+      if (Math.random() < dt * (3 + charge * 14)) addBolt(CX + su() * 60, CY + su() * 70, CX + su() * 60, CY + su() * 70, 10, 4, .1, 1, col);
+    } else if (!s.done) {
+      s.done = true; charge = 0; level = s.to; applyForm(true);
+      flash = 1; trauma = 1; rings.push({ t: 0, max: .7, r: 300 }); rings.push({ t: -.12, max: .7, r: 220 });
+      burst(emitter({ stretch: .05, speed_min: 160, speed_max: 520, drag: 2.2, life_min: .4, life_max: .9, size0: 4, size1: 0, front: true,
+                      color0: [255, 255, 255, 1], color1: [col[0], col[1], col[2], 0] }), CX, CY, 150);
+      burst(emitter({ glow: true, speed_min: 20, speed_max: 120, drag: 1.5, life_min: .6, life_max: 1.3, size0: 26, size1: 4,
+                      color0: [col[0], col[1], col[2], .55], color1: [col[0], col[1], col[2], 0] }), CX, CY, 26);
+      for (var i = 0; i < 3; i++) strike();
+      showToast(FORMS[level].name);
+    } else if (s.t >= s.end) { seq = null; nextArc = .2; nextStrike = 1.5; }
+  }
+
+  function draw() {
+    var b = back.getContext('2d'), f = front.getContext('2d'), F = FORMS[level], col = seq && seq.t < seq.pop ? FORMS[seq.to].col : F.col;
+    b.clearRect(0, 0, SW, SH); f.clearRect(0, 0, SW, SH);
+    // the floor: a shadow, and a lit ring once the aura is on
+    b.fillStyle = 'rgba(0,0,0,.45)'; b.beginPath(); b.ellipse(CX, FLOOR + 3, 60, 10, 0, 0, TAU); b.fill();
+    if (power > .05) {
+      b.globalCompositeOperation = 'lighter';
+      b.globalAlpha = Math.min(1, power) * (.5 + .12 * Math.sin(time * 9));
+      b.drawImage(glowSprite(col), CX - 140, FLOOR - 30, 280, 70);
+      b.globalAlpha = Math.min(1, power * .8);
+      b.drawImage(glowSprite(col), CX - 150 * power, CY - 190 * power, 300 * power, 360 * power);
+      if (level >= 4) { b.globalAlpha = .5 + .15 * Math.sin(time * 15); b.drawImage(glowSprite([255, 255, 255]), CX - 80, CY - 96, 160, 200); }
+      b.globalAlpha = 1;
+      flame(b, 92 * (.7 + power * .3), 142 * (.7 + power * .3), time * .8, col, Math.min(1, power) * .5, 1.7);
+      flame(b, 74 * (.7 + power * .3), 118 * (.7 + power * .3), time, col, Math.min(1, power), 0);
+      b.globalCompositeOperation = 'source-over';
+    }
+    if (charge > 0) { b.globalCompositeOperation = 'lighter'; b.globalAlpha = charge * .8; b.drawImage(glowSprite(col), CX - 70, CY - 70, 140, 140); b.globalAlpha = 1; b.globalCompositeOperation = 'source-over'; }
+    drawFx(b, false);
+    drawFx(f, true); drawBolts(f);
+    for (var i = 0; i < rings.length; i++) { // the engine's shockwave, as a ring
+      var r = rings[i]; if (r.t < 0) continue;
+      var k = r.t / r.max, e = 1 - (1 - k) * (1 - k);
+      f.globalCompositeOperation = 'lighter'; f.lineWidth = 10 * (1 - k) + 1; f.strokeStyle = rgb(col, .8 * (1 - k));
+      f.beginPath(); f.ellipse(CX, CY + 20, r.r * e, r.r * e * .62, 0, 0, TAU); f.stroke(); f.globalCompositeOperation = 'source-over';
+    }
+    if (flash > 0) { f.fillStyle = 'rgba(255,255,255,' + (flash * flash * .85) + ')'; f.fillRect(0, 0, SW, SH); }
+    // the mascot: breathing, hovering in the two highest forms, trembling with the power; while it transforms it
+    // is in the power-up pose, first of the form it leaves and, after the burst, of the form it reaches
+    var hover = level >= 4 ? 10 + Math.sin(time * 1.5) * 2 : 0, breathe = 1 + Math.sin(time * 1.8) * .005;
+    // it stands still: the power shows in the aura and the lightning, not in the body. Only while it charges
+    // there is a vibration, under half a pixel, from a sine so that no frame jumps
+    // a hit throws it back a few pixels, and it eases back into place
+    var kb = hitT > 0 ? hitT / HIT * hitT / HIT : 0;
+    var vx = Math.sin(time * 30) * charge * .4 - kb * 6;
+    if (ko || riseT > 0 || resting()) hover = 0;
+    $('mascot').style.transform = 'translate(' + (vx * K) + 'px,' + (-hover * K) + 'px) scale(1,' + breathe + ')';
+    var p = ko ? (koT < FALL ? 4 : 5) : riseT > 0 ? 6 : seq && seq.t < 1.9 ? 1 : hitT > 0 ? 2 : hp < 35 && !net.none ? 3 : resting() ? 7 : 0;
+    if (p !== pose) {
+      if (p === 5 && pose === 4) { // down on the floor: a puff of dust and a jolt
+        burst(emitter({ angle: -Math.PI / 2, spread: 2.6, area: [70, 2], speed_min: 30, speed_max: 110, gravity: [0, 40], drag: 2.5, life_min: .4, life_max: .8, size0: 4, size1: 1,
+                        color0: [150, 150, 160, .7], color1: [90, 90, 100, 0] }), CX, FLOOR - 4, 22);
+        trauma = Math.max(trauma, .35);
+      }
+      pose = p; showFrame();
+    }
+    if ((p === 7) !== restShown) { restShown = p === 7; applyForm(); }
+    var fl = ko ? 'saturate(.7) brightness(.85)' : hitT > HIT - .08 ? 'brightness(1.9)' : '';
+    if (fl !== sprFilter) $('spr').style.filter = sprFilter = fl;
+    drawLife(); drawDmg();
+    if (cine) drawCine();
+    if (MINI) { var d = new Date(), now = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); if (now !== clockT) $('clock').textContent = clockT = now; }
+    var sh = trauma * trauma * 1.2 * K; // the whole stage moves only on the burst, about a pixel
+    $('shaker').style.transform = sh > .05 ? 'translate(' + (Math.sin(time * 26) * sh) + 'px,' + (Math.sin(time * 33 + 2) * sh) + 'px)' : '';
+    var toast = $('toast');
+    if (toastT > 0) { toastT -= lastDt; toast.style.opacity = Math.min(1, toastT * 2.5, (1.9 - toastT) * 6); toast.style.transform = 'scale(' + (1 + Math.max(0, toastT - 1.7) * 2) + ')'; }
+    else toast.style.opacity = 0;
+  }
+  var toastT = 0, lastDt = 0, clockT = '';
+  function showToast(name) { $('toastName').textContent = name.toUpperCase(); toastT = 1.9; }
+
+  // ── a new form, full screen: dark, energy drawn in, a flash, the name and why it came ──
+  var cine = null, tapped = 0, FW = 904, FH = 400, MCX = 250, MCY = 240, CINE_END = 5.2, FLASH_AT = 1.1;
+  function sizeCine() {
+    var cv = $('cineCv'), fr = $('frame').getBoundingClientRect(), r = $('cineSpr').getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    FW = fr.width / K; FH = fr.height / K;
+    MCX = (r.left - fr.left + r.width / 2) / K; MCY = (r.top - fr.top + r.height * .62) / K; // the body's middle
+    cv.width = Math.round(fr.width * dpr); cv.height = Math.round(fr.height * dpr);
+    cv.getContext('2d').setTransform(K * dpr, 0, 0, K * dpr, 0, 0);
+  }
+  function cineFrame(form, row) { $('cineSpr').style.backgroundPosition = (form * 20) + '% ' + (row * 25) + '%'; }
+  function cinematic(to) {
+    // the small widget's box is too small for it: the panel goes to the shop's page, which shows the same form coming
+    // at the same moment (both follow the clock), and comes back to the Home page after it; this one just takes the form
+    if (MINI && PANEL && Date.now() - tapped > 3000 && window.phonebox.goto) {
+      window.phonebox.goto('mascot');
+      setTimeout(function () { window.phonebox.goto('home'); }, (CINE_END + .6) * 1000);
+      level = to; applyForm(); return;
+    }
+    var F = FORMS[to];
+    cine = { t: 0, from: level, to: to, done: false, stood: false, acc: 0, sparks: [], bolts: [], rings: [], lines: [], lineT: 0, flash: 0, nextBolt: 0 };
+    $('cine').style.setProperty('--cc', 'rgb(' + F.col.join(',') + ')');
+    $('cineName').textContent = F.name.toUpperCase();
+    $('cineWhy').textContent = to === 1 ? 'Você abriu ' + GAME
+      : (MARKS[to - 1] >= 60 ? '1 hora' : MARKS[to - 1] + ' minutos') + (REAL && Object.keys(real.games).length > 1 ? ' de jogo' : ' de ' + GAME)
+        + (REAL ? '' : ' em primeiro plano');
+    $('cineNext').textContent = to < MARKS.length ? 'Próxima: ' + FORMS[to + 1].name + ' aos ' + MARKS[to] + ' min' : 'Todas as formas despertas';
+    $('cine').style.display = 'block'; sizeCine(); cineFrame(cine.from, 1);
+  }
+  function endCine() { cine = null; $('cine').style.display = 'none'; }
+  function cineBolt(c) {
+    var x = MCX + rnd(-FW * .45, FW * .45), tx = MCX + rnd(-40, 40), ty = MCY - rnd(60, 130);
+    c.bolts.push({ x1: x, y1: -10, x2: tx, y2: ty, life: 0, max: rnd(.18, .3), rej: 0, pts: null });
+  }
+  function tickCine(dt) {
+    var c = cine, T = (c.t += dt), col = FORMS[c.to].col, R = Math.max(FW, FH);
+    if (T < FLASH_AT) { // energy drawn in from the edges, faster and faster
+      c.acc += (60 + T * 320) * dt;
+      while (c.acc >= 1) {
+        c.acc -= 1;
+        var a = rnd(0, TAU), r = rnd(.5, .7) * R, sp = rnd(700, 1000);
+        c.sparks.push({ x: MCX + Math.cos(a) * r, y: MCY + Math.sin(a) * r, vx: -Math.cos(a) * sp, vy: -Math.sin(a) * sp, drag: 0, life: 0, max: r / sp * .92, w: rnd(1.5, 3), col: col });
+      }
+    } else if (!c.done) { // the flash: the new form is there
+      c.done = true; c.flash = 1;
+      level = c.to; seq = null; charge = 0; P.length = 0; bolts.length = 0; applyForm(); cineFrame(c.to, 1);
+      c.rings.push({ t: 0, max: .8, r: R * .8 }); c.rings.push({ t: -.14, max: .8, r: R * .55 });
+      for (var i = 0; i < 160; i++) {
+        var b = rnd(0, TAU), v = rnd(200, 900);
+        c.sparks.push({ x: MCX, y: MCY, vx: Math.cos(b) * v, vy: Math.sin(b) * v, drag: 2.4, life: 0, max: rnd(.4, 1.1), w: rnd(1.5, 3.5), col: Math.random() < .4 ? [255, 255, 255] : col });
+      }
+      for (var k = 0; k < 4; k++) cineBolt(c);
+      c.nextBolt = .3;
+    }
+    if (c.done && T < 3.6) { c.nextBolt -= dt; if (c.nextBolt <= 0) { cineBolt(c); c.nextBolt = rnd(.25, .5); } }
+    if (T >= 3 && !c.stood) { c.stood = true; cineFrame(c.to, 0); }
+    for (var j = 0; j < c.sparks.length;) {
+      var p = c.sparks[j]; p.life += dt;
+      if (p.life >= p.max) { c.sparks[j] = c.sparks[c.sparks.length - 1]; c.sparks.pop(); continue; }
+      var kk = 1 / (1 + p.drag * dt); p.vx *= kk; p.vy *= kk; p.x += p.vx * dt; p.y += p.vy * dt; j++;
+    }
+    for (var q = 0; q < c.bolts.length;) {
+      var bo = c.bolts[q]; bo.life += dt; bo.rej -= dt;
+      if (bo.life >= bo.max) { c.bolts.splice(q, 1); continue; }
+      if (bo.rej <= 0) { bo.pts = boltPts(bo.x1, bo.y1, bo.x2, bo.y2, 30, 6); bo.rej = .04; }
+      q++;
+    }
+    for (var w = 0; w < c.rings.length; w++) c.rings[w].t += dt;
+    c.flash = Math.max(0, c.flash - dt * 2);
+    c.lineT -= dt;
+    if (c.lineT <= 0) { // the speed lines of a drawn transformation, drawn again every few frames
+      c.lineT = .05; c.lines.length = 0;
+      for (var n = 0; n < 54; n++) c.lines.push([rnd(0, TAU), rnd(.3, .55), rnd(.004, .012)]);
+    }
+    if (T >= CINE_END) endCine();
+  }
+  function drawCine() {
+    var c = cine, T = c.t, g = $('cineCv').getContext('2d'), col = FORMS[c.done ? c.to : c.from].col, R = Math.max(FW, FH);
+    var fade = T < 4.4 ? 1 : Math.max(0, 1 - (T - 4.4) / (CINE_END - 4.4));
+    g.clearRect(0, 0, FW, FH);
+    g.fillStyle = 'rgba(5,6,8,' + (Math.min(1, T / .4) * .94 * fade) + ')'; g.fillRect(0, 0, FW, FH);
+    g.globalCompositeOperation = 'lighter';
+    // the light behind it, growing while it gathers, pulsing after
+    var glow = c.done ? R * (.62 + .04 * Math.sin(T * 6)) : R * (.2 + T * .3);
+    g.globalAlpha = (c.done ? .75 : .35 + T * .35) * fade; g.drawImage(glowSprite(FORMS[c.to].col), MCX - glow, MCY - glow * .8, glow * 2, glow * 1.6);
+    // the speed lines, strongest right after the flash
+    var la = (c.done ? Math.max(0, 1 - (T - FLASH_AT) / 1.6) * .55 : T / FLASH_AT * .3) * fade;
+    if (la > .01) {
+      g.globalAlpha = la; g.fillStyle = 'rgba(255,255,255,1)';
+      for (var i = 0; i < c.lines.length; i++) {
+        var L = c.lines[i], a = L[0], r0 = L[1] * R, r1 = R * 1.1, h = L[2];
+        g.beginPath(); g.moveTo(MCX + Math.cos(a) * r0, MCY + Math.sin(a) * r0);
+        g.lineTo(MCX + Math.cos(a - h) * r1, MCY + Math.sin(a - h) * r1); g.lineTo(MCX + Math.cos(a + h) * r1, MCY + Math.sin(a + h) * r1); g.fill();
+      }
+    }
+    g.globalAlpha = fade;
+    for (var j = 0; j < c.sparks.length; j++) {
+      var p = c.sparks[j], k = p.life / p.max, sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy), len = 4 + sp * .03;
+      g.strokeStyle = rgb(p.col, (1 - k) * .9); g.lineWidth = p.w;
+      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx / (sp || 1) * len, p.y - p.vy / (sp || 1) * len); g.stroke();
+    }
+    for (var q = 0; q < c.bolts.length; q++) {
+      var bo = c.bolts[q], ba = 1 - bo.life / bo.max;
+      if (!bo.pts) continue;
+      for (var pass = 0; pass < 3; pass++) {
+        g.lineWidth = [9, 4, 1.6][pass]; g.strokeStyle = pass === 2 ? 'rgba(255,255,255,' + ba + ')' : rgb(col, ba * [.25, .6][pass]);
+        g.beginPath(); g.moveTo(bo.pts[0][0], bo.pts[0][1]);
+        for (var n = 1; n < bo.pts.length; n++) g.lineTo(bo.pts[n][0], bo.pts[n][1]);
+        g.stroke();
+      }
+    }
+    for (var w = 0; w < c.rings.length; w++) {
+      var rg = c.rings[w]; if (rg.t < 0 || rg.t > rg.max) continue;
+      var e = 1 - (1 - rg.t / rg.max) * (1 - rg.t / rg.max);
+      g.lineWidth = 14 * (1 - rg.t / rg.max) + 1; g.strokeStyle = rgb(col, .8 * (1 - rg.t / rg.max));
+      g.beginPath(); g.ellipse(MCX, MCY + 30, rg.r * e, rg.r * e * .5, 0, 0, TAU); g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    if (c.flash > 0) { g.fillStyle = 'rgba(255,255,255,' + (c.flash * c.flash) + ')'; g.fillRect(0, 0, FW, FH); }
+    // the mascot: in, a fine vibration while it gathers (under a pixel), out with the rest
+    var sp2 = $('cineSpr'), vib = c.done ? 0 : Math.sin(T * 34) * Math.min(1, T) * .6;
+    sp2.style.opacity = Math.min(1, Math.max(0, (T - .1) / .3)) * fade;
+    sp2.style.transform = 'translateX(' + (vib * K) + 'px)';
+    // the words, one after the other
+    var txt = $('cineTxt').children, at = [1.2, 1.3, 1.75, 2.15];
+    for (var m = 0; m < txt.length; m++) {
+      var u = Math.min(1, Math.max(0, (T - at[m]) / .3));
+      txt[m].style.opacity = u * fade;
+      txt[m].style.transform = m === 1 ? 'scale(' + (1 + (1 - u) * .3) + ')' : 'translateY(' + ((1 - u) * .5) + 'rem)';
+    }
+  }
+
+  // the atlas has one column for each form and one row for each pose (standing, power-up, hit, hurt); what is worn
+  // was placed for the standing pose, so it shows in that one only
+  // was placed for the standing pose, so it shows in that one only. Poses 4 to 7 are the last row's, base form only:
+  // falling, lying (two cells wide: the sprite grows to both sides), getting up, resting
+  var pose = 0, sprFilter = '', restShown = false, KO_CELL = { 4: [0, 1], 5: [1, 2], 6: [3, 1], 7: [4, 1] };
+  var koT = 0, riseT = 0, FALL = .45, RISE = .8;
+  function resting() { return !playing && !ko && riseT <= 0 && !seq && !cine; }
+  function showFrame() {
+    var st = $('spr').style, c = KO_CELL[pose];
+    if (c) {
+      st.width = (c[1] * 100) + '%'; st.left = (-(c[1] - 1) * 50) + '%'; st.backgroundSize = (600 / c[1]) + '% 500%';
+      st.backgroundPosition = (c[1] < 6 ? c[0] * 100 / (6 - c[1]) : 0) + '% 100%';
+      st.transform = c[1] > 1 && MINI ? 'scale(.72)' : ''; st.transformOrigin = '50% 100%'; // the small widget's box is narrow
+    } else {
+      st.width = '100%'; st.left = '0'; st.backgroundSize = '600% 500%'; st.transform = '';
+      st.backgroundPosition = (level * 20) + '% ' + (pose * 25) + '%';
+    }
+    $('wear').style.opacity = $('wearBack').style.opacity = pose ? 0 : 1;
+  }
+
+  // ── the network's health: a made-up network, one sample a second ──
+  // spike: the chance of a ping spike in a sample; a tap on the life bar goes to the next one
+  var NETS = [
+    { name: 'boa', ping: 24, jitter: 2, loss: 0, spike: 1 / 40 },
+    { name: 'instável', ping: 34, jitter: 12, loss: 0, spike: 1 / 10 },
+    { name: 'ruim', ping: 62, jitter: 26, loss: 2, spike: 1 / 5 },
+    { name: 'sem conexão', off: true }
+  ];
+  var HIT = .45; // seconds in the hit pose
+  var netI = 0, net = { up: true, ping: 24, avg: 24, best: 24, jitter: 2, loss: 0 }, hp = 100, hpTo = 100, sampleT = 0, hitT = 0, ko = false;
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  // the share of the aura the life allows: whole above 70, flickering from 35, none below or knocked out
+  function health() { return ko ? 0 : hp >= 70 ? 1 : hp >= 35 ? .5 + .35 * Math.abs(Math.sin(time * 7) * Math.sin(time * 2.3)) : 0; }
+  function sample() {
+    var N = NETS[netI];
+    if (N.off) { net.up = false; return; }
+    net.up = true;
+    var j = N.jitter * rnd(.6, 1.4), spike = Math.random() < N.spike;
+    net.avg = lerp(net.avg, N.ping, .25); net.best = Math.min(net.best, net.avg);
+    net.ping = Math.max(1, Math.round(spike ? net.avg + rnd(80, 180) : N.ping + su() * j));
+    net.jitter = j; net.loss = N.loss && Math.random() < .5 ? N.loss : 0;
+    // what the life heads for: jitter over 5 ms, lost packets and a ping over the session's best take it down
+    hpTo = 100 - clamp((j - 5) * 3, 0, 60) - clamp(net.loss * 15, 0, 60) - clamp((net.avg - net.best - 20) * .5, 0, 30);
+    if (spike) hit('+' + Math.round(net.ping - net.avg) + ' ms');
+    else if (net.loss) hit('perda');
+  }
+  function hit(label) {
+    if (ko || riseT > 0 || seq || cine) return;
+    hp = Math.max(0, hp - 8); hitT = HIT;
+    burst(emitter({ front: true, stretch: .03, speed_min: 90, speed_max: 280, drag: 3, life_min: .2, life_max: .45, size0: 3, size1: 0,
+                    color0: [255, 255, 255, 1], color1: [245, 41, 41, 0] }), CX - 6, CY - 78, 18);
+    dmg.push({ t: 0, text: label, x: CX + rnd(44, 64), el: null }); // beside the head, not over the labels
+  }
+  function tickNet(dt) {
+    if (!REAL) { sampleT -= dt; if (sampleT <= 0) { sampleT = 1; sample(); } }
+    else {
+      if (real.src && Date.now() - real.seen > 30000) { real.src = null; net.none = true; net.up = true; hpTo = 100; } // the agent went quiet
+      real.hitGap -= dt;
+      if (real.hits.length && real.hitGap <= 0) { hit(real.hits.shift()); real.hitGap = .55; if (real.hits.length > 4) real.hits.length = 4; }
+    }
+    hitT = Math.max(0, hitT - dt);
+    for (var i = 0; i < dmg.length; i++) dmg[i].t += dt;
+    hp = hp > hpTo ? Math.max(hpTo, hp - 12 * dt) : Math.min(hpTo, hp + 3 * dt); // falls fast, heals slowly
+    if (!net.up && !ko) { // knocked out: back to the base form, its power gone
+      if (cine) endCine();
+      ko = true; koT = 0; riseT = 0; seq = null; charge = 0; hp = 0; hpTo = 0; hitT = 0; level = 0; P.length = 0; bolts.length = 0; applyForm();
+      for (var k = 0; k < dmg.length; k++) dmg[k].t = 9;
+    } else if (net.up && ko) { // the connection is back: up again, and the clock wakes the session's form
+      ko = false; hp = 45; hpTo = 100; riseT = RISE; applyForm();
+    }
+    koT += dt;
+    if (riseT > 0 && (riseT -= dt) <= 0) { // on its feet: the session's form again, by the stage's own transformation
+      riseT = 0;
+      if (formAt(mins) > 0 && !ko) transform(formAt(mins));
+    }
+  }
+  var lifeT = '', dmg = [];
+  function drawLife() {
+    var w = Math.round(hp), txt = net.none ? (real.src === 'parado' ? 'ExitLag parado' : real.src ? 'ExitLag sem rota' : 'ExitLag fechado')
+      : !net.up ? 'sem conexão'
+      : Math.round(net.ping) + ' ms · jitter ' + Math.round(net.jitter) + ' ms' + (net.loss ? ' · perda ' + net.loss + '%' : '');
+    var key = w + '|' + txt;
+    if (key === lifeT) return;
+    lifeT = key;
+    var bar = $('hpFill'); bar.style.width = w + '%'; bar.style.background = net.none ? '#3a4049' : hp >= 70 ? '#22eba3' : hp >= 35 ? '#eed80e' : '#f52929';
+    $('netTxt').textContent = txt;
+  }
+  function drawDmg() { // the spike's size rising from the head, like damage in a game
+    for (var i = 0; i < dmg.length;) {
+      var d = dmg[i];
+      if (!d.el) { d.el = document.createElement('div'); d.el.className = 'dmg tn'; d.el.textContent = d.text; $('stage').appendChild(d.el); }
+      if (d.t >= 1.1) { d.el.parentNode.removeChild(d.el); dmg.splice(i, 1); continue; }
+      var e = 1 - (1 - d.t / 1.1) * (1 - d.t / 1.1);
+      d.el.style.left = (d.x * K) + 'px'; d.el.style.top = ((CY - 100 - e * 40) * K) + 'px';
+      d.el.style.opacity = Math.min(1, (1.1 - d.t) * 3); d.el.style.transform = 'translateX(-50%) scale(' + (1 + Math.max(0, .12 - d.t) * 3) + ')';
+      i++;
+    }
+  }
+  // what changes on the mascot itself with the form
+  function applyForm() {
+    var F = FORMS[level], c = 'rgb(' + F.col.join(',') + ')';
+    document.documentElement.style.setProperty('--lv', level ? c : '#ebeced');
+    if (ko) { document.documentElement.style.setProperty('--lv', '#878d97'); $('formN').textContent = 'SEM CONEXÃO'; $('formName').textContent = 'Nocauteado'; }
+    else if (restShown) { $('formN').textContent = 'FORMA 0'; $('formName').textContent = 'Descansando'; }
+    else { $('formN').textContent = 'FORMA ' + level; $('formName').textContent = F.name; }
+    showFrame();
+    renderPips(); renderShop();
+    var btns = $('lvBtns').querySelectorAll('button');
+    for (var k = 0; k < btns.length; k++) btns[k].className = k === level ? 'on' : '';
+  }
+  // the five marks of the session as rings, and the time left to the next form
+  var progT = null;
+  function minsLeft() { var k = formAt(mins); return k >= MARKS.length ? 0 : Math.max(0, MARKS[k] - mins); }
+  function left(m) { return m >= 1 ? 'faltam ' + Math.ceil(m) + ' min' : 'falta menos de 1 min'; }
+  function renderPips() {
+    var box = $('pips'), got = formAt(mins), F = FORMS[got], c = 'rgb(' + F.col.join(',') + ')';
+    box.textContent = '';
+    for (var i = 0; i < MARKS.length; i++) {
+      var done = got > i, now = playing && got === i, from = i ? MARKS[i - 1] : 0;
+      var frac = now ? Math.min(1, Math.max(0, (mins - from) / Math.max(1, MARKS[i] - from))) : 0;
+      var el = document.createElement('div'); el.className = 'pip' + (done ? ' on' : now ? ' now' : '');
+      el.title = FORMS[i + 1].name + ' aos ' + MARKS[i] + ' min';
+      var circ = 2 * Math.PI * 10;
+      el.innerHTML = '<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="10" fill="' + (done ? c : 'none') + '" stroke="#313741" stroke-width="2.5"/>' +
+        (done ? '' : '<circle cx="13" cy="13" r="10" fill="none" stroke="' + (now ? '#ebeced' : '#555c68') + '" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="' + (circ * frac) + ' ' + circ + '"/>') + '</svg>';
+      var sp = document.createElement('span'); sp.textContent = MARKS[i] + "'"; el.appendChild(sp);
+      box.appendChild(el);
+    }
+    var bar = 0, L, R;
+    if (!playing) { L = REAL && !real.src ? 'ExitLag fechado' : 'Nenhum jogo aberto'; R = 'abra um jogo'; }
+    else if (pauseLeft > 0) { // between games: the clock stopped, the session kept for a while
+      L = MINI ? 'Sem jogo' : 'Sem jogo · contagem pausada'; R = 'zera em ' + Math.max(1, Math.ceil(pauseLeft)) + ' min';
+      var f0 = got && got < MARKS.length ? MARKS[got - 1] : 0;
+      bar = got >= MARKS.length ? 1 : Math.min(1, Math.max(0, (mins - f0) / Math.max(1, MARKS[got] - f0)));
+    }
+    else if (got >= MARKS.length) { L = MINI || REAL ? GAME : GAME + ' · 1º plano'; R = 'todas as formas'; bar = 1; }
+    else {
+      var from = got ? MARKS[got - 1] : 0;
+      L = MINI || REAL ? GAME : GAME + ' · 1º plano'; R = left(minsLeft());
+      bar = Math.min(1, Math.max(0, (mins - from) / Math.max(1, MARKS[got] - from)));
+    }
+    $('nextL').textContent = L; $('nextR').textContent = R; $('nextBar').style.width = (bar * 100) + '%';
+  }
+  function setLevel(n) { // prototype control: a session that just passed form n's mark, a few minutes in (0: no game)
+    jumpTo(n > 0 ? MARKS[n - 1] + (n < MARKS.length ? (MARKS[n] - MARKS[n - 1]) * .45 : 0) : OPEN + IDLE + .02); progT = null;
+    if (cine) endCine();
+    level = ko ? 0 : n; P.length = 0; bolts.length = 0; seq = null; charge = 0; applyForm();
+  }
+
+  // ── the shop ──
+  var TABS = [['head', 'Cabeça'], ['face', 'Rosto'], ['body', 'Corpo'], ['scene', 'Cenário'], ['panel', 'Painel']], tab = 'head', points = 640;
+  var ITEMS = [
+    { id: 'cap', slot: 'head', name: 'Boné ExitLag', ds: 'O primeiro que todo mundo ganha', price: 0, own: true, use: '#w-cap', vb: '44 36 136 76' },
+    { id: 'bandana', slot: 'head', name: 'Bandana', ds: 'Para a hora do ranked', price: 200, use: '#w-bandana', vb: '40 70 150 60' },
+    { id: 'headset', slot: 'head', name: 'Headset', ds: 'Com microfone e tudo', price: 300, use: '#w-headset', vb: '26 44 148 124' },
+    { id: 'crown', slot: 'head', name: 'Coroa de ping', ds: 'Para quem joga abaixo de 20 ms', price: 900, use: '#w-crown', vb: '56 32 88 58' },
+    { id: 'glasses', slot: 'face', name: 'Óculos', ds: 'Lente contra luz azul', price: 150, use: '#w-glasses', vb: '54 96 92 48' },
+    { id: 'visor', slot: 'face', name: 'Visor', ds: 'Uma peça só, ciano', price: 400, use: '#w-visor', vb: '48 94 104 50' },
+    { id: 'scarf', slot: 'body', name: 'Cachecol', ds: 'Roxo, com a ponta solta', price: 180, use: '#w-scarf', vb: '44 126 112 70' },
+    { id: 'cape', slot: 'body', back: true, name: 'Capa', ds: 'Voa com a aura', price: 500, use: '#w-cape', vb: '30 88 140 122' },
+    { id: 'grade', slot: 'scene', name: 'Grade', ds: 'O quarto de sempre', price: 0, own: true, sw: 'linear-gradient(#191d24 1px, transparent 1px) 0 0 / .5rem .5rem, linear-gradient(90deg, #191d24 1px, #0b0c0f 1px) 0 0 / .5rem .5rem' },
+    { id: 'sunset', slot: 'scene', name: 'Pôr do sol', ds: 'Fim de tarde, depois da partida', price: 350, sw: 'linear-gradient(180deg, #1a1030, #3a1630 55%, #6b2a22)' },
+    { id: 'space', slot: 'scene', name: 'Espaço', ds: 'Sem lag no vácuo', price: 600, sw: 'radial-gradient(#ebeced 1px, #070a18 1.5px) 0 0 / .7rem .6rem' },
+    { id: 'l-cyan', slot: 'panel', name: 'Linha ciano', ds: 'A cor do gráfico de ping', price: 0, own: true, line: '#92e2f2' },
+    { id: 'l-purple', slot: 'panel', name: 'Linha roxa', ds: 'A cor do gráfico de ping', price: 250, line: '#ba91f2' },
+    { id: 'l-gold', slot: 'panel', name: 'Linha ouro', ds: 'A cor do gráfico de ping', price: 700, line: '#ffd84a' }
+  ];
+  var worn = { head: null, face: null, body: null, scene: 'grade', panel: 'l-cyan' };
+  function item(id) { for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i]; return null; }
+  function applyWorn() {
+    var h = item(worn.head), f = item(worn.face), b = item(worn.body);
+    $('slot-head').setAttribute('href', h ? h.use : '#none'); $('slot-face').setAttribute('href', f ? f.use : '#none');
+    $('slot-back').setAttribute('href', b && b.back ? b.use : '#none'); $('slot-body').setAttribute('href', b && !b.back ? b.use : '#none');
+    $('stage').className = 'stage sc-' + worn.scene;
+  }
+  function renderShop() {
+    var tabs = $('tabs'), grid = $('grid');
+    tabs.textContent = ''; grid.textContent = ''; $('bal').textContent = points.toLocaleString('pt-BR');
+    TABS.forEach(function (t) {
+      var el = document.createElement('div'); el.className = 'tab' + (t[0] === tab ? ' on' : ''); el.textContent = t[1];
+      el.onclick = function () { tab = t[0]; renderShop(); }; tabs.appendChild(el);
+    });
+    ITEMS.forEach(function (it) {
+      if (it.slot !== tab) return;
+      var on = worn[it.slot] === it.id, can = it.own || points >= it.price, el = document.createElement('div');
+      el.className = 'item' + (on ? ' eq' : '');
+      var ico = it.use ? '<svg viewBox="' + it.vb + '"><use href="' + it.use + '"/></svg>'
+        : it.sw ? '<div style="width:4.25rem;height:4.25rem;border-radius:.25rem;background:' + it.sw + '"></div>'
+        : '<svg viewBox="0 0 68 68"><path d="M4 44 L18 30 L30 38 L44 16 L54 26 L64 20" fill="none" stroke="' + it.line + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      var st = on ? '<div class="st on">Equipado</div>' : it.own ? '<div class="st own">Toque para ' + (it.slot === 'scene' || it.slot === 'panel' ? 'usar' : 'vestir') + '</div>'
+        : can ? '<div class="st tn"><i class="gem"></i>' + it.price + '</div>' : '<div class="st no tn"><i class="gem"></i>' + it.price + ' · faltam ' + (it.price - points) + '</div>';
+      el.innerHTML = '<div class="ico">' + ico + '</div><div class="txt"><div class="nm ell">' + it.name + '</div><div class="ds">' + it.ds + '</div>' + st + '</div>';
+      el.onclick = function () {
+        if (!it.own) { if (points < it.price) return; points -= it.price; it.own = true; }
+        var fixed = it.slot === 'scene' || it.slot === 'panel'; // these always have one in use
+        worn[it.slot] = worn[it.slot] === it.id && !fixed ? null : it.id;
+        applyWorn(); renderShop();
+        burst(emitter({ front: true, speed_min: 40, speed_max: 160, drag: 2.5, life_min: .3, life_max: .7, size0: 3, size1: 0, stretch: .02,
+                        color0: [255, 255, 255, 1], color1: [245, 41, 41, 0] }), CX, CY - 30, 22);
+      };
+      grid.appendChild(el);
+    });
+  }
+
+  // ── prototype controls ──
+  FORMS.forEach(function (F, i) {
+    var b = document.createElement('button'); b.textContent = i + ' ' + F.name; b.onclick = function () { setLevel(i); }; $('lvBtns').appendChild(b);
+  });
+  $('btnNext').onclick = function () { // opens the game, or jumps to the next mark; the clock then wakes the form
+    if (seq || cine || ko || level >= MARKS.length) return;
+    jumpTo(playing ? MARKS[level] : 0);
+    progT = null;
+  };
+  $('btnClose').onclick = function () { if (!seq) setLevel(0); };
+  function setNet(i) {
+    netI = i; sampleT = 0; lifeT = '';
+    var b = $('netBtns').querySelectorAll('button');
+    for (var k = 0; k < b.length; k++) b[k].className = k === netI ? 'on' : '';
+  }
+  NETS.forEach(function (N, i) {
+    var b = document.createElement('button'); b.textContent = N.name; b.onclick = function () { setNet(i); }; $('netBtns').appendChild(b);
+  });
+  $('btnSpike').onclick = function () { if (net.up) { net.ping = Math.round(net.avg + 140); hit('+140 ms'); } };
+  // on the phone: a tap on the form's name and life bar moves the made-up network on
+  $('formBox').onclick = function (e) { e.stopPropagation(); if (!REAL) setNet((netI + 1) % NETS.length); };
+  $('btnPts').onclick = function () { points += 500; renderShop(); };
+  // the same two, for the phone, where the controls are hidden
+  $('stage').onclick = function () {
+    if (seq || cine) return; tapped = Date.now();
+    if (REAL) { if (level > 0 && !ko) { var l = level; level = l - 1; cinematic(l); } return; } // see the form come again
+    if (level >= MARKS.length) setLevel(0); else $('btnNext').onclick();
+  };
+  $('bal').parentNode.onclick = $('btnPts').onclick;
+
+  var last = 0, fpsN = 0, fpsT = 0, fpsEl = null;
+  function frame(now) {
+    if (SHOW_FPS && last) { // a check of the phone's speed: frames a second over the last 60, and the slowest of them
+      fpsN++; fpsT += now - last; frame.worst = Math.max(frame.worst || 0, now - last);
+      if (fpsN === 60) {
+        if (!fpsEl) { fpsEl = document.createElement('div'); fpsEl.id = 'fps'; $('stage').appendChild(fpsEl); }
+        fpsEl.textContent = Math.round(60000 / fpsT) + ' fps · pior ' + Math.round(frame.worst) + ' ms · ' + P.length + ' p';
+        fpsN = 0; fpsT = 0; frame.worst = 0;
+      }
+    }
+    var dt = Math.min(.05, (now - last) / 1000 || 0); last = now; lastDt = dt;
+    tick(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize', fit);
+  sessionNow(); level = formAt(mins); setNet(0);
+  // the panel hands the data it has as soon as one listens: only once everything it touches exists
+  if (REAL) { net.best = 1e9; net.none = true; if (PANEL) window.phonebox.on('push', onPush); }
+  fit(); applyWorn(); applyForm();
+  requestAnimationFrame(frame);
+  // for a check in the browser: the panel's push data, by hand (the first call leaves the made-up network)
+  window.__push = function (items) { if (!REAL) { REAL = true; net.best = 1e9; net.none = true; } onPush(items); };
+  window.__proto = { step: function (n) { for (var i = 0; i < n; i++) { lastDt = 1 / 60; tick(1 / 60); } draw(); }, setLevel: setLevel, transform: function () { $('btnNext').onclick(); }, state: function () { return { pauseLeft: +pauseLeft.toFixed(2), real: REAL ? { src: real.src, game: real.game, acc: Math.round(real.acc), idle: !!real.idle, none: !!net.none, up: net.up, ping: net.ping, avg: net.avg, best: net.best, jitter: net.jitter, loss: net.loss, hpTo: Math.round(hpTo), hits: real.hits.length } : null, cine: cine ? +cine.t.toFixed(2) : null, mins: +mins.toFixed(2), hp: Math.round(hp), ko: ko, pose: pose, net: NETS[netI].name, level: level, particles: P.length, bolts: bolts.length, seq: !!seq, points: points, worn: worn }; } };
+})();
+</script>
+</body>
+</html>
